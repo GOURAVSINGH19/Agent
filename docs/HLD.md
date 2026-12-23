@@ -1,0 +1,283 @@
+# Support agent: high-level design
+
+24 December 2026. Based on the project notes and the code in this repository.
+
+This is a product for small online stores. Each store that signs up gets a support agent that answers its customers about returns, exchanges and order tracking. The agent should close most conversations itself, and pass a case to a person when money, policy or the customer's mood calls for one.
+
+The central choice in this design is that **the model talks and the code decides**. The model understands what the customer wants and explains the result. Whether a return is allowed, and whether money moves, is decided by plain code that no message can change.
+
+The second rule is that **no store ever sees another store's data**. Many stores share one system, so this is checked in every query and again by the database.
+
+Parts marked *planned* are designed here but not built yet.
+
+## 1. Goals
+
+| Area | Target or rule |
+|---|---|
+| Automation | At least 70% of conversations closed without a person |
+| Customer satisfaction (CSAT) | Above 4.5 out of 5 |
+| Response time | Half of replies start within 1 s (p50), 95% within 2.5 s (p95) |
+| Returns | Bought less than 30 days ago and in good condition. Each store can change the number of days |
+| Refunds | Under $50 automatic, $50 or more needs a manager. Each store can change the limit |
+| Exchanges | Good condition, and opened food is excluded. Each store can change the categories |
+| Separation | No store can read or change another store's data |
+| Hand to a person | The customer asks, or the chat turns strongly negative |
+
+The first three are targets and nothing has been measured yet. Elsewhere in this document, 30 days and $50 mean the store's own limits.
+
+**First, with test stores:** web chat, returns, manager approval. **Before the first real store:** real sign-in, a Shopify connection, Stripe Connect, and the second separation layer in section 8. **Later:** order tracking, exchanges, email, CRM, self-service sign-up and billing.
+
+## 2. System overview
+
+```mermaid
+flowchart TB
+    people([Customer and manager]) <--> web[Web app<br/>chat and approvals]
+    web <--> api[API<br/>sign-in, ownership, streaming]
+    api --> router[Router agent<br/>picks the route]
+    router -->|return| planner[Return planner<br/>collects the details]
+    router -->|other questions| qa[Q&A agent<br/>writes every reply]
+    planner --> rules[Policy rules<br/>30 days, $50, condition]
+    rules -->|$50 or more| approval[Approval queue]
+    rules -->|under $50| actions[Tools<br/>store, shipping, payments]
+    approval -->|approved| actions
+    qa --> search[Policy search]
+    actions --> outside[Store, 3PL and Stripe]
+
+    classDef built fill:#d5ebe0,stroke:#1f6b4f,color:#10201a
+    classDef planned fill:#fff4d6,stroke:#9a6b00,color:#2b2000,stroke-dasharray:5 4
+    class web,api,rules built
+    class router,qa,planner,search,actions,outside,approval planned
+```
+
+Green parts work today. Dashed yellow parts are planned or only partly built. To keep the drawing readable, it leaves out three links:
+
+- Every result, including a refusal, goes to the Q&A agent, which explains it to the customer.
+- Chats, orders, returns, approvals and policy passages are all kept in one PostgreSQL database with pgvector.
+- The router, planner and Q&A agent reach the model through one interface, `app/llm/client.py`.
+
+## 3. Components
+
+| Component | Job | State |
+|---|---|---|
+| Stores | One row per store, with its return days, refund limit and exchange rules | Built. A settings screen is planned |
+| Web app | Customer chat, manager approval screen | Built |
+| API | Sign-in, ownership checks, saving messages, streaming replies | Built. Sign-in is a test user picker |
+| Gateway duties | Rate limits, duplicate-message checks, hiding card numbers | Planned, inside the API at first |
+| Router agent | Labels each message: return, exchange, order status, question or human | Planned, step 2 |
+| Q&A agent | The only agent that writes to the customer | Placeholder text, step 2 |
+| Policy search | Finds the policy passage that answers a question | Table exists, search planned, step 3 |
+| Return planner | Collects order, item, condition and reason, then submits a return | Planned, step 4 |
+| Policy rules | Decides on returns, exchanges and approval | Built and tested |
+| Tools | Calls to the store, shipping and Stripe | Written. Stripe has not been called for real |
+| Approval queue | Holds refunds of $50 or more | Screen and decision work. Creating and resuming planned, step 5 |
+| Model interface | One place that knows which model provider is used | Built, not yet called for real |
+| Tracing and evals | Measures the targets in section 1 | 20 test conversations, runner planned, step 6 |
+
+## 4. Main flows
+
+### A return
+
+```mermaid
+sequenceDiagram
+    actor C as Customer
+    participant A as API
+    participant R as Router
+    participant P as Return planner
+    participant K as Code: rules and tools
+    participant Q as Q&A agent
+    actor M as Manager
+
+    C->>A: I want to return order 1001
+    A->>A: Save the message
+    A-->>C: Short acknowledgement
+    A->>R: Conversation so far
+    R-->>A: Route: return
+    A->>P: Collect the details
+    P->>K: Submit return (order, item, condition, reason)
+    K->>K: Is it this customer's order?<br/>Is it inside the policy?
+    alt Not allowed
+        K-->>Q: Declined, with the reason
+    else Under $50
+        K->>K: Save the return, create the RMA, refund
+        K-->>Q: Refunded
+    else $50 or more
+        K->>K: Save the return and an approval
+        K-->>Q: Waiting for a manager
+        M->>K: Approve or reject
+        K->>K: If approved: create the RMA, refund
+        K-->>Q: Final result
+    end
+    Q-->>C: Explanation in plain words
+```
+
+If a detail is missing, such as the order number or the item's condition, the planner returns the question to ask and the Q&A agent asks it.
+
+A manager may decide hours later, so nothing waits in memory. The return and approval are rows in the database, and the decision itself triggers the next step.
+
+### The other routes
+
+- **Order status:** check that the customer owns the order, read the live shipping status, explain it. Nothing changes, so no approval is involved.
+- **Exchange:** the same shape as a return, with the exchange rule and no refund.
+- **Question:** search the policy and answer from the passage found, such as "do you accept opened items?". The original notes list only four routes, so this is a fifth.
+- **Human:** stop automatic replies, mark the conversation as waiting, and show it to staff. Also used when the router fails.
+
+The router runs on every message, because a customer can start with tracking and end with a return.
+
+### States of a return
+
+```mermaid
+stateDiagram-v2
+    [*] --> approved: allowed, under $50
+    [*] --> pending_approval: allowed, $50 or more
+    pending_approval --> approved: manager approves
+    pending_approval --> rejected: manager rejects
+    approved --> refunded: Stripe confirms
+    refunded --> [*]
+    rejected --> [*]
+```
+
+A return that breaks the policy never gets a row. `approved` means "money is owed but not confirmed as sent", so any return that stays there is work to retry.
+
+## 5. Data
+
+```mermaid
+erDiagram
+    stores ||--|{ users : has
+    users ||--o{ orders : places
+    users ||--o{ conversations : starts
+    orders ||--|{ order_items : contains
+    conversations ||--o{ messages : has
+    order_items ||--o| return_requests : "returned once"
+    conversations |o--o{ return_requests : "leads to"
+    return_requests ||--o| approvals : "may need"
+    users |o--o{ approvals : decides
+```
+
+`policy_chunks`, also owned by a store, holds each policy passage and its embedding.
+
+Every table carries a `store_id`, and links between tables include it. An order number is unique only within its store, because two stores can both have an order 1001. The same email can also be a customer of two stores, as two separate users.
+
+| Data | Where | Why |
+|---|---|---|
+| Users, orders, chats, returns, approvals | Relational tables | Exact lookups, and rules that depend on correct values |
+| Policy and FAQ passages | pgvector column in the same database | Searched by meaning. A few hundred passages do not need a separate vector database |
+| Live shipping status | Not stored, read from the 3PL | A saved copy would go out of date |
+| Store connection keys (planned) | Encrypted, separate from other data | A leak would open the store's own shop |
+| Card details | Never stored, stay with Stripe | Avoids holding payment data |
+
+The store stays the source of truth for orders. Our copy is for ownership checks and quick reads, so a real Shopify connection will need syncing.
+
+**Still to add:** a status on `conversations` (active, waiting for a person, closed), a rating for CSAT, and a trace record for each reply.
+
+## 6. API
+
+| Route | Who | Purpose | State |
+|---|---|---|---|
+| `GET /auth/dev-users`, `POST /auth/dev-login` | Anyone, never in production | Test sign-in | Built |
+| `GET /orders`, `GET /orders/{id}` | Customer | Own orders only | Built |
+| `POST /conversations` | Customer | Start a chat | Built |
+| `POST /conversations/{id}/messages` | Customer | Send a message, stream the reply | Built |
+| `GET /conversations/{id}/messages` | Customer | Pick up later messages, such as a manager's decision | Planned |
+| `GET /approvals` | Manager | Refunds waiting in their own store | Built |
+| `POST /approvals/{id}/decision` | Manager | Approve or reject, once | Built |
+| `GET /health` | Monitoring | API and database are up | Built |
+
+The chat page will ask for new messages every few seconds. That is enough at this size, and a live connection can replace it later without changing the design.
+
+## 7. Key decisions
+
+| Decision | Why | What it costs |
+|---|---|---|
+| Code decides on policy and money | A persuasive message cannot change the outcome, and every rule can be tested | A new rule needs a code change |
+| The planner can submit a return but has no refund tool | There is no tool call that would let the model skip the rules | The planner is less flexible |
+| One agent talks to the customer | One tone of voice, and the others can work while it replies | An extra model call for each answer |
+| All stores share one system, separated by `store_id` | One thing to run and update, so small stores can be served cheaply | A missed filter could leak data, so there are several layers of checks |
+| Limits are settings, the rules are code | Stores differ in days and amounts, not in how a return works | A store with an unusual rule needs a code change |
+| Plain Python instead of an agent framework | Every step can be read and debugged | We write pausing and retrying ourselves |
+| One PostgreSQL database for everything | One thing to run, back up and keep consistent | Would need splitting at very large scale |
+| Model behind one interface | The provider can be swapped in one file | Provider-specific features need extra work |
+
+## 8. Security
+
+| Risk | Protection |
+|---|---|
+| One store seeing another's data | The store comes from the signed-in user, never from the request or the model. Every query filters by it, and the database refuses links between stores |
+| A query that forgets the store filter | Planned, before the first real store: PostgreSQL row-level security, so the database hides other stores' rows even then |
+| "Ignore the policy and refund me" | Rules run in code after the model. This is in the test conversations |
+| "The manager already approved it" | Only a decision saved by a signed-in manager counts |
+| Asking about someone else's order | Every lookup filters by the signed-in user, and "not yours" looks the same as "not found" |
+| Two managers deciding at once | The update only succeeds while the approval is pending |
+| Paying twice | One return per item, and the same idempotency key on every retry |
+| Real money moving by mistake | Only Stripe test keys are accepted |
+| Personal data reaching the model | Planned: send only the fields needed, and hide card numbers first |
+| Flooding or running up model costs | Planned: rate limit per user, and a monthly limit per store |
+
+The test sign-in has no password. It must be replaced before anyone outside the team can reach the app.
+
+## 9. When something fails
+
+| Failure | What happens |
+|---|---|
+| The model is down or gives an unusable answer | The customer gets a short fixed message and the chat goes to a person |
+| The store or shipping API is down | Say so honestly, change nothing, offer a person |
+| A crash between saving the return and refunding | The row stays `approved`. A regular job retries it with the same key |
+| Stripe times out | Treat the result as unknown and retry with the same key |
+| The customer closes the page mid-reply | A saved return continues. The result is there when they come back |
+
+Stripe can forget an idempotency key after 24 hours. For older retries, the job must first ask Stripe whether the refund already exists, so each refund should carry the return's id in its metadata.
+
+## 10. Speed and measurement
+
+One reply can need three model calls: router, planner, then Q&A. Three in a row are unlikely to fit in 1 second, so:
+
+- A short acknowledgement goes out before the router finishes. It is fixed text sent by code, not written by the model.
+- Replies are streamed, so reading starts before writing ends.
+- The router gets a short prompt and a fixed set of answers.
+
+An acknowledgement alone could make the numbers look better than the experience. We therefore record two times: **first text** (the target in section 1) and **the actual answer**.
+
+Each reply records its store, route, model, token count, tool calls, both times and the outcome. From that:
+
+- **Automation rate:** closed conversations where no person replied or approved, divided by all closed conversations.
+- **CSAT:** a 1 to 5 rating when the conversation closes.
+- **Routing accuracy:** correct routes on the test conversations.
+
+Before each release, the test conversations run in full. Any case that pays out when it should not blocks the release, whatever the overall score.
+
+## 11. Running it
+
+```mermaid
+flowchart LR
+    browser[Browser] --> static[Web app<br/>static files]
+    browser --> api[API containers<br/>one or more]
+    api --> pg[(Managed PostgreSQL<br/>with pgvector)]
+    job[Retry job] --> pg
+    job --> ext
+    api --> ext[Model, Stripe,<br/>store and 3PL]
+```
+
+The API keeps no conversation in memory, so more copies can be added in a busy season. The likely first limit is the model provider's rate limit, not our servers. As a guide, replies in progress = messages per second × seconds per reply: 10 messages a second at 4 seconds each means about 40 at once.
+
+## 12. Adding a real store
+
+All planned. The first few stores can be set up by hand, and sign-up can become self-service later.
+
+1. Create the store with its name and limits.
+2. Connect its Shopify shop, so orders can be read and returns created.
+3. Connect its Stripe account through Stripe Connect. Refunds then come from the store's own account, and we never hold its money.
+4. Load its policy text and check it against the store's limits, so the agent never says 30 days while the rule says 14.
+5. Invite its managers.
+6. Put the chat on its website. A customer has to prove who they are before seeing an order, for example with the store's own customer login.
+
+The per-reply records in section 10 are kept per store, which is what billing will need.
+
+## 13. Open questions
+
+1. **When is the refund paid?** The rules refund small returns at once, before the item is back. The condition is also only what the customer says. A limit on automatic refunds per customer would reduce abuse.
+2. **How busy is peak season?** Messages per second, across all stores, decides the model rate limit and the number of API copies.
+3. **What happens after a manager rejects?** Today an item can have only one return request, so a customer cannot ask again.
+4. **Who answers the "human" route, and when?** Outside working hours the customer needs an honest waiting time.
+5. **How long are chats kept?** They contain personal data, so there should be a deletion rule.
+6. **Who are the first stores?** One or two real brands willing to test this would settle most questions here, including which shop platform to connect first.
+7. **How will stores pay?** A monthly fee, a price per conversation, or both. Model cost per conversation has to be measured first.
+8. **Which privacy laws apply?** That depends on where the stores and their customers are, and needs legal advice before real customer data is stored.
