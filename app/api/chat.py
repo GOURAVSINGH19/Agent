@@ -1,6 +1,5 @@
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -9,14 +8,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents import qa
 from app.agents.support import Turn, answer
 from app.api.auth import CurrentUser, Session
 from app.api.orders import all_owned_orders
-from app.db.models import Conversation, ConversationStatus, Message, Route, Sender
+from app.db.models import Conversation, ConversationStatus, Message, Order, Route, Sender, User
 from app.db.session import SessionLocal
 from app.llm.client import LLM, ChatMessage, get_llm
-from app.policy.retrieval import load_policy
+from app.policy.embeddings import Embedder, get_embedder
 
 router = APIRouter(prefix="/conversations", tags=["chat"])
 
@@ -46,6 +44,7 @@ async def send_message(
     user: CurrentUser,
     session: Session,
     llm: Annotated[LLM, Depends(get_llm)],
+    embedder: Annotated[Embedder, Depends(get_embedder)],
 ) -> Response:
     """Save the customer's message and stream the reply back as plain text."""
     conversation = await session.get(Conversation, conversation_id)
@@ -60,15 +59,11 @@ async def send_message(
 
     history = await _load_history(session, conversation)
     orders = await all_owned_orders(session, user)
-    prompt = qa.build_prompt(
-        user.store.name, load_policy(user.store.slug), orders, datetime.now(UTC)
-    )
     # Give the database connection back now. The model can take seconds to answer, and
     # a busy store would otherwise run out of connections.
     await session.close()
-    return StreamingResponse(
-        _stream_and_save(llm, conversation, prompt, history), media_type="text/plain"
-    )
+    reply = _stream_and_save(llm, embedder, conversation, user, orders, history)
+    return StreamingResponse(reply, media_type="text/plain")
 
 
 def _message(conversation: Conversation, sender: Sender, content: str) -> Message:
@@ -91,10 +86,15 @@ async def _load_history(session: AsyncSession, conversation: Conversation) -> li
 
 
 async def _stream_and_save(
-    llm: LLM, conversation: Conversation, prompt: str, history: list[ChatMessage]
+    llm: LLM,
+    embedder: Embedder,
+    conversation: Conversation,
+    user: User,
+    orders: list[Order],
+    history: list[ChatMessage],
 ) -> AsyncIterator[str]:
     turn = Turn()
-    async for text in answer(llm, turn, prompt, history):
+    async for text in answer(llm, embedder, turn, user, orders, history):
         yield text
 
     changes: dict = {"route": turn.route}

@@ -22,9 +22,7 @@ class GroqLLM:
 
     @cached_property
     def _client(self) -> groq.AsyncGroq:
-        # The SDK reads GROQ_API_KEY and raises if it is missing. Creating the client on
-        # first use turns that into an LLMError, so the chat still goes to a person.
-        return self._given_client or groq.AsyncGroq(timeout=30)
+        return self._given_client or groq.AsyncGroq(timeout=30, max_retries=5)
 
     async def stream_text(self, *, system: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
         finish_reason = None

@@ -1,13 +1,16 @@
-"""Answers one customer message: router first, then the Q&A agent or a person."""
+"""Answers one customer message: router, then policy search, then the Q&A agent or a person."""
 
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from app.agents import qa
 from app.agents.router import choose_route
-from app.db.models import Route
+from app.db.models import Order, Route, User
 from app.llm.client import LLM, ChatMessage
+from app.policy.embeddings import Embedder
+from app.policy.retrieval import search_policy, search_text
 
 logger = logging.getLogger(__name__)
 
@@ -24,12 +27,19 @@ class Turn:
 
 
 async def answer(
-    llm: LLM, turn: Turn, prompt: str, history: list[ChatMessage]
+    llm: LLM,
+    embedder: Embedder,
+    turn: Turn,
+    user: User,
+    orders: list[Order],
+    history: list[ChatMessage],
 ) -> AsyncIterator[str]:
     yield ACKNOWLEDGEMENT
     try:
         turn.route = await choose_route(llm, history)
         if turn.route is not Route.HUMAN:
+            passages = await search_policy(embedder, user.store_id, search_text(history))
+            prompt = qa.build_prompt(user.store.name, passages, orders, datetime.now(UTC))
             async for text in qa.reply(llm, prompt, history):
                 turn.reply += text
                 yield text

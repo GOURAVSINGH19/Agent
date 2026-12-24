@@ -1,8 +1,7 @@
-
 from collections.abc import AsyncIterator
 from datetime import datetime
 
-from app.db.models import Order
+from app.db.models import Order, PolicyChunk
 from app.llm.client import LLM, ChatMessage
 
 """Q&A agent: the only agent that talks to the customer.
@@ -50,13 +49,14 @@ def describe_orders(orders: list[Order], now: datetime) -> str:
     return "\n".join(lines)
 
 
-def build_prompt(store_name: str, policy: str, orders: list[Order], now: datetime) -> str:
+def build_prompt(
+    store_name: str, passages: list[PolicyChunk], orders: list[Order], now: datetime
+) -> str:
+    policy = "\n\n".join(f"## {p.heading}\n{p.content}" for p in passages)
     return QA_PROMPT.format(
-        store_name=store_name, policy=policy.strip(), orders=describe_orders(orders, now)
+        store_name=store_name, policy=policy, orders=describe_orders(orders, now)
     )
 
 
 def reply(llm: LLM, prompt: str, history: list[ChatMessage]) -> AsyncIterator[str]:
     return llm.stream_text(system=prompt, messages=history)
-
-

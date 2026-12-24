@@ -8,6 +8,7 @@ dependencies = [
     "anthropic>=2.25.0",
     "asyncpg>=0.32.0",
     "fastapi>=0.168.4",
+    "fastembed>=0.10.0",
     "groq>=1.7.0",
     "httpx>=0.29.0",
     "pgvector>=0.5.1",

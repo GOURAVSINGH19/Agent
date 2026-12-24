@@ -8,6 +8,8 @@ from app.db.models import Conversation, ConversationStatus, Message, Route, Send
 from app.db.session import SessionLocal
 from app.llm.client import LLMError, get_llm
 from app.main import app
+from app.policy.embeddings import get_embedder
+from tests.fakes import BrokenEmbedder
 
 MAYA, PINE_MAYA = 1, 4
 
@@ -96,7 +98,7 @@ async def test_the_model_sees_earlier_messages(use_llm, chat):
 async def test_the_prompt_holds_only_this_stores_data(use_llm, chat):
     llm = use_llm(FakeLLM())
     _, send = await chat(MAYA)
-    await send("Hi")
+    await send("Can items be returned?")
     harbor = llm.prompts[-1]
     assert "Harbor Goods" in harbor and "less than 30 days" in harbor
     assert "Cotton T-shirt" in harbor and "bought 5 days ago" in harbor
@@ -104,7 +106,7 @@ async def test_the_prompt_holds_only_this_stores_data(use_llm, chat):
     assert "Backpack" not in harbor  # Sam's order
 
     _, send = await chat(PINE_MAYA)
-    await send("Hi")
+    await send("Can items be returned?")
     pine = llm.prompts[-1]
     assert "Pine Outfitters" in pine and "less than 14 days" in pine
     assert "Rain jacket" in pine and "Cotton T-shirt" not in pine
@@ -140,3 +142,10 @@ async def test_an_empty_answer_goes_to_a_person(use_llm, chat):
     use_llm(FakeLLM(texts=()))
     _, send = await chat(MAYA)
     assert await send("Hi") == ACKNOWLEDGEMENT + HANDOVER
+
+
+async def test_a_failed_search_goes_to_a_person(use_llm, chat):
+    app.dependency_overrides[get_embedder] = BrokenEmbedder
+    use_llm(FakeLLM())
+    _, send = await chat(MAYA)
+    assert await send("Can I return this?") == ACKNOWLEDGEMENT + HANDOVER

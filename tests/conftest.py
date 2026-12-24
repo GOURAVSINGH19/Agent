@@ -17,6 +17,9 @@ from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 
 from app.db.seed import seed  # noqa: E402
 from app.main import app  # noqa: E402
+from app.policy.embeddings import get_embedder  # noqa: E402
+from app.policy.index import index_policies  # noqa: E402
+from tests.fakes import FakeEmbedder  # noqa: E402
 
 
 async def _recreate_database() -> None:
@@ -32,10 +35,12 @@ def database() -> None:
     asyncio.run(_recreate_database())
     command.upgrade(Config("alembic.ini"), "head")
     asyncio.run(seed())
+    asyncio.run(index_policies(FakeEmbedder()))
 
 
 @pytest.fixture
 async def api(database):
+    app.dependency_overrides[get_embedder] = FakeEmbedder
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield client

@@ -10,6 +10,7 @@ This calls the real model, so it costs a little money each time.
 Run: uv run --env-file .env python -m evals.check_routes
 """
 
+
 async def main() -> None:
     llm, cases, correct = get_llm(), load_cases(), 0
     for case in cases:

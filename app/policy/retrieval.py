@@ -1,23 +1,32 @@
+"""Finds the policy passages that fit what the customer is asking."""
 
-from functools import lru_cache
-from pathlib import Path
+from sqlalchemy import select
 
-"""Policy search (build step 3).
+from app.db.models import PolicyChunk
+from app.db.session import SessionLocal
+from app.llm.client import ChatMessage
+from app.policy.embeddings import Embedder
 
-To build: split each file in stores/ by heading and embed the parts into PolicyChunk with
-that store's id. Search must filter by store_id, so a customer is never told another
-store's policy.
-"""
-
-"""Finds the policy text for a question.
-
-For now this returns the store's whole policy, which is short. Build step 3 replaces it
-with a search that returns only the passages that fit the question.
-"""
-
-POLICY_FOLDER = Path(__file__).with_name("stores")
+PASSAGES = 3
 
 
-@lru_cache
-def load_policy(store_slug: str) -> str:
-    return (POLICY_FOLDER / f"{store_slug}.md").read_text(encoding="utf-8")
+def search_text(history: list[ChatMessage]) -> str:
+    """The customer's last two messages, so that "And for shoes?" keeps its subject."""
+    said = [message["content"] for message in history if message["role"] == "user"]
+    return "\n".join(said[-2:])
+
+
+async def search_policy(embedder: Embedder, store_id: int, text: str) -> list[PolicyChunk]:
+    """The passages of this one store that are closest in meaning to `text`, best first."""
+    [vector] = await embedder.embed([text])
+    async with SessionLocal() as session:
+        passages = await session.scalars(
+            select(PolicyChunk)
+            .where(PolicyChunk.store_id == store_id)
+            .order_by(PolicyChunk.embedding.cosine_distance(vector))
+            .limit(PASSAGES)
+        )
+        found = list(passages)
+    if not found:
+        raise LookupError(f"Store {store_id} has no policy passages. Run app.policy.index")
+    return found
