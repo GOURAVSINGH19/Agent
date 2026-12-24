@@ -3,6 +3,7 @@ import pytest
 from pydantic import SecretStr
 
 from app.config import get_settings
+from app.db.models import Order
 from app.tools import payments, shipping, store
 from evals.cases import load_cases
 from mock_store.data import STORES, USERS
@@ -58,9 +59,11 @@ async def test_retrying_an_rma_returns_the_same_one(http):
 
 @pytest.mark.parametrize("key", [None, "sk_live_example"])
 async def test_refunds_refuse_missing_or_live_stripe_keys(monkeypatch, key):
+    monkeypatch.setattr(get_settings(), "payments", "stripe")
     monkeypatch.setattr(get_settings(), "stripe_secret_key", key and SecretStr(key))
-    with pytest.raises(RuntimeError):
-        await payments.refund(payment_intent_id="pi_x", amount_cents=100, idempotency_key="k")
+    order = Order(number="1001", payment_intent_id="pi_x")
+    with pytest.raises(RuntimeError, match="Stripe"):
+        await payments.refund(None, order, amount_cents=100, idempotency_key="k")
 
 
 def test_eval_cases_are_valid():

@@ -25,6 +25,16 @@ class ConversationOut(BaseModel):
     id: uuid.UUID
 
 
+class MessageOut(BaseModel):
+    sender: Sender
+    content: str
+
+
+class ConversationWithMessages(BaseModel):
+    id: uuid.UUID
+    messages: list[MessageOut]
+
+
 class MessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
 
@@ -35,6 +45,42 @@ async def start_conversation(user: CurrentUser, session: Session) -> Conversatio
     session.add(conversation)
     await session.commit()
     return ConversationOut(id=conversation.id)
+
+
+@router.get("/latest")
+async def latest_conversation(
+    user: CurrentUser, session: Session
+) -> ConversationWithMessages | None:
+    """The newest chat of this customer, so the page can show it again."""
+    conversation_id = await session.scalar(
+        select(Conversation.id)
+        .where(Conversation.store_id == user.store_id, Conversation.user_id == user.id)
+        .order_by(Conversation.created_at.desc())
+        .limit(1)
+    )
+    if conversation_id is None:
+        return None
+    return ConversationWithMessages(
+        id=conversation_id, messages=await _messages(session, conversation_id)
+    )
+
+
+@router.get("/{conversation_id}/messages")
+async def list_messages(
+    conversation_id: uuid.UUID, user: CurrentUser, session: Session
+) -> list[MessageOut]:
+    """The page asks for this every few seconds, to see messages that arrive later."""
+    conversation = await session.get(Conversation, conversation_id)
+    if conversation is None or conversation.user_id != user.id:
+        raise HTTPException(404, "Conversation not found")
+    return await _messages(session, conversation.id)
+
+
+async def _messages(session: AsyncSession, conversation_id: uuid.UUID) -> list[MessageOut]:
+    rows = await session.scalars(
+        select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
+    )
+    return [MessageOut(sender=m.sender, content=m.content) for m in rows]
 
 
 @router.post("/{conversation_id}/messages")
@@ -94,7 +140,7 @@ async def _stream_and_save(
     history: list[ChatMessage],
 ) -> AsyncIterator[str]:
     turn = Turn()
-    async for text in answer(llm, embedder, turn, user, orders, history):
+    async for text in answer(llm, embedder, turn, conversation.id, user, orders, history):
         yield text
 
     changes: dict = {"route": turn.route}

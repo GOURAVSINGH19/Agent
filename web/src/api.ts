@@ -74,6 +74,16 @@ export async function sendMessage(
   }
 }
 
+export type SavedMessage = { sender: 'customer' | 'agent'; content: string }
+
+export const latestConversation = async (
+  token: string,
+): Promise<{ id: string; messages: SavedMessage[] } | null> =>
+  (await request('/conversations/latest', token)).json()
+
+export const listMessages = async (token: string, id: string): Promise<SavedMessage[]> =>
+  (await request(`/conversations/${id}/messages`, token)).json()
+
 export const listApprovals = async (token: string): Promise<Approval[]> =>
   (await request('/approvals', token)).json()
 

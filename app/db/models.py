@@ -150,7 +150,9 @@ class OrderItem(Base):
     name: Mapped[str] = mapped_column(String(200))
     category: Mapped[str] = mapped_column(String(50))
     price_cents: Mapped[int]
-
+    return_request: Mapped["ReturnRequest | None"] = relationship(
+        back_populates="item", lazy="selectin"
+    )
     order: Mapped[Order] = relationship(back_populates="items", lazy="joined")
 
 
@@ -161,7 +163,6 @@ class Conversation(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     store_id: Mapped[int]
     user_id: Mapped[int] = mapped_column(index=True)
-    route: Mapped[Route | None] = mapped_column(_enum(Route))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     route: Mapped[Route | None] = mapped_column(_enum(Route))
     status: Mapped[ConversationStatus] = mapped_column(
@@ -201,7 +202,7 @@ class ReturnRequest(Base):
     stripe_refund_id: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
-    item: Mapped[OrderItem] = relationship(lazy="joined")
+    item: Mapped[OrderItem] = relationship(back_populates="return_request", lazy="joined")
 
     @property
     def idempotency_key(self) -> str:

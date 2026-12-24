@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   dollars,
   errorText,
+  latestConversation,
+  listMessages,
   listOrders,
   sendMessage,
   startConversation,
@@ -18,6 +20,38 @@ export function Chat({ token }: { token: string }) {
   const [error, setError] = useState('')
   const conversationId = useRef<string | null>(null)
   const end = useRef<HTMLDivElement>(null)
+  const sending = useRef(false)
+
+  // Show the newest chat again, so that messages sent while we were away are not lost.
+  useEffect(() => {
+    latestConversation(token).then(
+      (chat) => {
+        if (!chat || conversationId.current) return
+        conversationId.current = chat.id
+        setLines(chat.messages.map((m) => ({ from: m.sender, text: m.content })))
+      },
+      (e) => setError(errorText(e)),
+    )
+  }, [token])
+
+  // Look for new messages, such as a manager's decision.
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      const id = conversationId.current
+      if (!id || sending.current) return
+      const saved = await listMessages(token, id).catch(() => null)
+      if (!saved || sending.current || id !== conversationId.current) return
+      setLines((current) => {
+        // A reply on screen starts with "Let me check that", so compare the ends.
+        const added = saved.filter(
+          (m) => m.sender === 'agent' && !current.some((l) => l.text.trim().endsWith(m.content)),
+        )
+        if (added.length === 0) return current
+        return [...current, ...added.map((m) => ({ from: m.sender, text: m.content }))]
+      })
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [token])
 
   useEffect(() => {
     listOrders(token).then(setOrders, (e) => setError(errorText(e)))
@@ -32,6 +66,7 @@ export function Chat({ token }: { token: string }) {
     const content = draft.trim()
     if (!content || busy) return
     const before: Line[] = [...lines, { from: 'customer', text: content }]
+    sending.current = true
     setBusy(true)
     setError('')
     setDraft('')
@@ -44,6 +79,7 @@ export function Chat({ token }: { token: string }) {
     } catch (e) {
       setError(errorText(e))
     } finally {
+      sending.current = false
       setBusy(false)
     }
   }
@@ -88,6 +124,17 @@ export function Chat({ token }: { token: string }) {
           <div ref={end} />
         </div>
         {error && <p role="alert">{error}</p>}
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy || lines.length === 0}
+          onClick={() => {
+            conversationId.current = null
+            setLines([])
+          }}
+        >
+          New chat
+        </button>
         <form onSubmit={send}>
           <input
             aria-label="Message"

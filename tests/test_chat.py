@@ -1,6 +1,7 @@
 import pytest
 from sqlalchemy import select
 
+from app.agents.return_planner import ReturnDetails
 from app.agents.router import RouteDecision
 from app.agents.support import ACKNOWLEDGEMENT, HANDOVER
 from app.api.chat import WAITING
@@ -9,23 +10,26 @@ from app.db.session import SessionLocal
 from app.llm.client import LLMError, get_llm
 from app.main import app
 from app.policy.embeddings import get_embedder
+from app.tools import payments
 from tests.fakes import BrokenEmbedder
 
-MAYA, PINE_MAYA = 1, 4
+MAYA, DANA, PINE_MAYA = 1, 3, 4
 
 
 class FakeLLM:
     """Stands in for Claude: answers instantly, costs nothing and never surprises us."""
 
-    def __init__(self, route=Route.QUESTION, texts=("You have ", "30 days."), error=None):
-        self.route, self.texts, self.error = route, texts, error
+    def __init__(
+        self, route=Route.QUESTION, texts=("You have ", "30 days."), error=None, details=None
+    ):
+        self.route, self.texts, self.error, self.details = route, texts, error, details
         self.prompts = []  # every system prompt we were given
         self.messages = []  # the conversation from the last call
 
     async def parse(self, *, system, messages, schema):
         self.prompts.append(system)
         self.messages = messages
-        return RouteDecision(route=self.route)
+        return RouteDecision(route=self.route) if schema is RouteDecision else self.details
 
     async def stream_text(self, *, system, messages):
         self.prompts.append(system)
@@ -149,3 +153,78 @@ async def test_a_failed_search_goes_to_a_person(use_llm, chat):
     use_llm(FakeLLM())
     _, send = await chat(MAYA)
     assert await send("Can I return this?") == ACKNOWLEDGEMENT + HANDOVER
+
+
+async def test_a_return_is_paid_and_explained(use_llm, chat, shop):
+    details = ReturnDetails(order_number="1001", condition="good", reason="too small")
+    llm = use_llm(FakeLLM(route=Route.RETURN, details=details, texts=("All done.",)))
+    chat_id, send = await chat(MAYA)
+    assert await send("Return order 1001, it is unworn") == ACKNOWLEDGEMENT + "All done."
+
+    assert len(shop) == 1
+    assert "$28.00 for the Cotton T-shirt was refunded" in llm.prompts[-1]
+    conversation, _ = await saved(chat_id)
+    assert conversation.route is Route.RETURN
+
+    # The next message sees the return in the list of orders.
+    llm.route = Route.QUESTION
+    await send("Thanks!")
+    assert "return refunded" in llm.prompts[-1]
+    assert "Nothing was done for this message." in llm.prompts[-1]
+
+
+async def test_the_reply_after_a_managers_yes_sees_the_paid_refund(api, login, use_llm, chat, shop):
+    details = ReturnDetails(order_number="1002", condition="good", reason="not for me")
+    llm = use_llm(FakeLLM(route=Route.RETURN, details=details))
+    _, send = await chat(MAYA)
+    await send("Return the headphones, they are unused")
+    assert "return pending approval" in llm.prompts[-1]
+
+    dana = await login(DANA)
+    [approval] = (await api.get("/approvals", headers=dana)).json()
+    url = f"/approvals/{approval['id']}/decision"
+    await api.post(url, headers=dana, json={"decision": "approved"})
+
+    # The orders and the result must tell the model the same story.
+    await send("Is it approved?")
+    assert "$120.00 for the Headphones was refunded" in llm.prompts[-1]
+    assert "return refunded" in llm.prompts[-1]
+    assert "return approved" not in llm.prompts[-1]
+
+
+@pytest.mark.parametrize(
+    ("decision", "expected", "refunds"),
+    [("approved", "a manager approved your return", 1), ("rejected", "did not approve", 0)],
+)
+async def test_the_customer_is_told_what_the_manager_decided(
+    api, login, use_llm, chat, shop, decision, expected, refunds
+):
+    details = ReturnDetails(order_number="1002", condition="good", reason="not for me")
+    use_llm(FakeLLM(route=Route.RETURN, details=details))
+    chat_id, send = await chat(MAYA)
+    await send("Return the headphones, they are unused")
+
+    dana, maya = await login(DANA), await login(MAYA)
+    [approval] = (await api.get("/approvals", headers=dana)).json()
+    url = f"/approvals/{approval['id']}/decision"
+    await api.post(url, headers=dana, json={"decision": decision})
+
+    assert len(shop) == refunds
+    latest = (await api.get("/conversations/latest", headers=maya)).json()
+    assert latest["id"] == chat_id
+    assert expected in latest["messages"][-1]["content"]
+    # Nobody else can read the chat.
+    url = f"/conversations/{chat_id}/messages"
+    assert (await api.get(url, headers=maya)).json() == latest["messages"]
+    assert (await api.get(url, headers=dana)).status_code == 404
+
+
+async def test_a_failed_refund_goes_to_a_person(use_llm, chat, shop, monkeypatch):
+    async def broken(*args, **kwargs):
+        raise RuntimeError("the payment service is down")
+
+    monkeypatch.setattr(payments, "refund", broken)
+    details = ReturnDetails(order_number="1001", condition="good", reason="too small")
+    use_llm(FakeLLM(route=Route.RETURN, details=details))
+    _, send = await chat(MAYA)
+    assert await send("Return order 1001, it is unworn") == ACKNOWLEDGEMENT + HANDOVER

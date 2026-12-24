@@ -1,20 +1,26 @@
-"""Answers one customer message: router, then policy search, then the Q&A agent or a person."""
+"""Answers one customer message: router, return planner, policy search, then the Q&A agent."""
 
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from app.agents import qa
+from app.agents.return_planner import plan_return
 from app.agents.router import choose_route
+from app.api.orders import all_owned_orders
 from app.db.models import Order, Route, User
+from app.db.session import SessionLocal
 from app.llm.client import LLM, ChatMessage
 from app.policy.embeddings import Embedder
 from app.policy.retrieval import search_policy, search_text
+from app.tools.returns import submit_return
 
 logger = logging.getLogger(__name__)
 
 ACKNOWLEDGEMENT = "Let me check that for you.\n\n"
+NOTHING_DONE = "Nothing was done for this message."
 HANDOVER = "I'm passing this chat to a person on our team. They will reply here."
 
 
@@ -30,6 +36,7 @@ async def answer(
     llm: LLM,
     embedder: Embedder,
     turn: Turn,
+    conversation_id: uuid.UUID,
     user: User,
     orders: list[Order],
     history: list[ChatMessage],
@@ -38,8 +45,15 @@ async def answer(
     try:
         turn.route = await choose_route(llm, history)
         if turn.route is not Route.HUMAN:
+            now, result = datetime.now(UTC), NOTHING_DONE
+            if turn.route is Route.RETURN:
+                details = await plan_return(llm, orders, history)
+                result = await submit_return(user, conversation_id, details, now)
+                # Load the orders again, because the return may have changed them.
+                async with SessionLocal() as session:
+                    orders = await all_owned_orders(session, user)
             passages = await search_policy(embedder, user.store_id, search_text(history))
-            prompt = qa.build_prompt(user.store.name, passages, orders, datetime.now(UTC))
+            prompt = qa.build_prompt(user.store.name, passages, orders, result, now)
             async for text in qa.reply(llm, prompt, history):
                 turn.reply += text
                 yield text

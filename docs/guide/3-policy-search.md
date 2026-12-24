@@ -852,4 +852,4 @@ From easier to harder:
 
 Next is step 4, the return flow, where the agent does something for the customer for the first time.
 
-Back to [chapter 2](2-router-and-replies.md).
+Next: [chapter 4, the return flow](4-return-flow.md). Back to [chapter 2](2-router-and-replies.md).

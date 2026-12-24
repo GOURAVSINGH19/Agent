@@ -102,7 +102,7 @@ async def test_another_customer_cannot_use_my_chat(api, login):
     assert (await api.post(url, headers=sam, json={"content": "hi"})).status_code == 404
 
 
-async def test_approvals_are_for_managers_and_decided_once(api, login):
+async def test_approvals_are_for_managers_and_decided_once(api, login, shop):
     async with SessionLocal() as session:
         request = ReturnRequest(
             store_id=HARBOR,
@@ -135,7 +135,7 @@ async def test_approvals_are_for_managers_and_decided_once(api, login):
     assert (await api.get("/approvals", headers=dana)).json() == []
 
     async with SessionLocal() as session:
-        assert (await session.get_one(ReturnRequest, request.id)).status == ReturnStatus.APPROVED
+        assert (await session.get_one(ReturnRequest, request.id)).status == ReturnStatus.REFUNDED
         assert (await session.get_one(Approval, approval.id)).status == ApprovalStatus.APPROVED
 
 

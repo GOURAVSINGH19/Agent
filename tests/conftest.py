@@ -12,13 +12,17 @@ import httpx  # noqa: E402
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
-from sqlalchemy import text  # noqa: E402
+from sqlalchemy import delete, text  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 
+from app.db.models import Approval, ReturnRequest  # noqa: E402
 from app.db.seed import seed  # noqa: E402
+from app.db.session import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.policy.embeddings import get_embedder  # noqa: E402
 from app.policy.index import index_policies  # noqa: E402
+from app.tools import store  # noqa: E402
+from mock_store import main as mock_store  # noqa: E402
 from tests.fakes import FakeEmbedder  # noqa: E402
 
 
@@ -54,3 +58,24 @@ def login(api):
         return {"Authorization": f"Bearer {response.json()['token']}"}
 
     return _login
+
+
+@pytest.fixture
+async def shop(database, monkeypatch):
+    """The mock store inside the test, with no returns yet. Gives the refunds it has paid."""
+
+    def client(slug: str) -> httpx.AsyncClient:
+        transport = httpx.ASGITransport(app=mock_store.app)
+        return httpx.AsyncClient(transport=transport, base_url=f"http://store/{slug}")
+
+    async def forget_returns() -> None:
+        async with SessionLocal() as session:
+            await session.execute(delete(Approval))
+            await session.execute(delete(ReturnRequest))
+            await session.commit()
+
+    monkeypatch.setattr(store, "client", client)
+    mock_store.refunds.clear()
+    await forget_returns()
+    yield mock_store.refunds
+    await forget_returns()

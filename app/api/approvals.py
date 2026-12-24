@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 
 from app.api.auth import CurrentManager, Session
 from app.db.models import Approval, ApprovalStatus, ReturnRequest, ReturnStatus
+from app.tools.returns import after_decision
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
 
@@ -55,7 +56,7 @@ async def list_pending(manager: CurrentManager, session: Session) -> list[Approv
 async def decide(
     approval_id: uuid.UUID, body: DecisionIn, manager: CurrentManager, session: Session
 ) -> ApprovalOut:
-    """Record the decision. Resuming the refund after a yes is build step 5."""
+    """Record the decision, then pay after a yes and tell the customer."""
     mine = (Approval.id == approval_id, Approval.store_id == manager.store_id)
     # The status check is part of the update, so two managers cannot both decide.
     return_request_id = await session.scalar(
@@ -78,4 +79,5 @@ async def decide(
         .values(status=ReturnStatus(body.decision))
     )
     await session.commit()
+    await after_decision(return_request_id)
     return _out(await session.get_one(Approval, approval_id))

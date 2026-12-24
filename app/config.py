@@ -17,11 +17,14 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = SecretStr(DEV_JWT_SECRET)
     llm_model: str = "openai/gpt-oss-120b"
     stripe_secret_key: SecretStr | None = None
+    payments: Literal["mock", "stripe"] = "mock"
 
     @model_validator(mode="after")
     def no_dev_secret_in_prod(self) -> "Settings":
         if self.app_env == "prod" and self.jwt_secret.get_secret_value() == DEV_JWT_SECRET:
             raise ValueError("Set JWT_SECRET when APP_ENV=prod")
+        if self.app_env == "prod" and self.payments == "mock":
+            raise ValueError("Set PAYMENTS=stripe when APP_ENV=prod")
         return self
 
 
