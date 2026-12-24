@@ -50,28 +50,41 @@ export function Chat({ token }: { token: string }) {
 
   return (
     <main className="chat">
-      <section aria-label="Your orders">
+      <section className="orders" aria-label="Your orders">
         <h2>Your orders</h2>
         <ul>
           {orders.map((order) => (
             <li key={order.number}>
-              <strong>#{order.number}</strong> {order.items.map((item) => item.name).join(', ')}
-              <small>
-                {dollars(order.items.reduce((sum, item) => sum + item.price_cents, 0))}, bought{' '}
-                {new Date(order.purchased_at).toLocaleDateString()}
-              </small>
+              <div className="row meta">
+                <span>#{order.number}</span>
+                <span>{dollars(order.items.reduce((sum, item) => sum + item.price_cents, 0))}</span>
+              </div>
+              <strong>{order.items.map((item) => item.name).join(', ')}</strong>
+              <span className="meta">
+                Bought {new Date(order.purchased_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+              </span>
             </li>
           ))}
         </ul>
       </section>
-      <section aria-label="Chat">
+      <section className="conversation" aria-label="Chat">
         <div className="lines" aria-live="polite">
-          {lines.length === 0 && <p>Ask about a return, an exchange or where your order is.</p>}
+          {lines.length === 0 && (
+            <p className="hint">Ask about a return, an exchange or where your order is.</p>
+          )}
           {lines.map((line, index) => (
             <p key={index} className={line.from}>
               {line.text}
             </p>
           ))}
+          {busy && lines.at(-1)?.from === 'customer' && (
+            <div className="typing">
+              <span className="sr-only">Writing a reply</span>
+              <i />
+              <i />
+              <i />
+            </div>
+          )}
           <div ref={end} />
         </div>
         {error && <p role="alert">{error}</p>}

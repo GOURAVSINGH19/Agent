@@ -37,13 +37,19 @@ async def owned_order(session: AsyncSession, user: User, number: str) -> Order |
     )
 
 
-@router.get("")
-async def list_orders(user: CurrentUser, session: Session) -> list[OrderOut]:
+async def all_owned_orders(session: AsyncSession, user: User) -> list[Order]:
+    """Every order of this user in their store, newest first."""
     orders = await session.scalars(
         select(Order)
         .where(Order.store_id == user.store_id, Order.user_id == user.id)
         .order_by(Order.purchased_at.desc())
     )
+    return list(orders)
+
+
+@router.get("")
+async def list_orders(user: CurrentUser, session: Session) -> list[OrderOut]:
+    orders = await all_owned_orders(session, user)
     return [OrderOut.model_validate(o, from_attributes=True) for o in orders]
 
 

@@ -12,6 +12,7 @@ class ClaudeLLM:
     def __init__(self, model: str, client: anthropic.AsyncAnthropic | None = None) -> None:
         # With no arguments the SDK finds ANTHROPIC_API_KEY or an `ant auth login` profile.
         self._client = client or anthropic.AsyncAnthropic()
+        self._client = client or anthropic.AsyncAnthropic(timeout=30)
         self._options = {
             "model": model,
             "max_tokens": 16_000,

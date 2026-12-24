@@ -29,24 +29,29 @@ export function Approvals({ token }: { token: string }) {
 
   return (
     <main className="approvals">
-      <h1>Refunds to approve</h1>
-      <p>Refunds at or above your store's limit wait here for a decision.</p>
+      <div className="intro">
+        <h1>Refunds to approve</h1>
+        <p className="lead">Refunds at or above your store's limit wait here for a decision.</p>
+      </div>
       {error && <p role="alert">{error}</p>}
-      {approvals?.length === 0 && <p>Nothing is waiting.</p>}
+      {approvals?.length === 0 && <p className="empty">Nothing is waiting.</p>}
       <ul>
         {approvals?.map((approval) => (
           <li key={approval.id}>
-            <div>
-              <strong>{dollars(approval.refund_cents)}</strong> for {approval.item_name}, order #
-              {approval.order_number}
-              <small>{approval.reason}</small>
+            <span className="amount">{dollars(approval.refund_cents)}</span>
+            <div className="refund">
+              <div>
+                <strong>{approval.item_name}</strong>
+                <span className="meta">Order #{approval.order_number}</span>
+              </div>
+              <p>{approval.reason}</p>
             </div>
             <div className="actions">
               <button disabled={deciding !== null} onClick={() => decide(approval.id, 'approved')}>
                 Approve
               </button>
               <button
-                className="quiet"
+                className="secondary"
                 disabled={deciding !== null}
                 onClick={() => decide(approval.id, 'rejected')}
               >

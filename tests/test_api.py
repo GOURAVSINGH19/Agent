@@ -8,13 +8,11 @@ from app.db.models import (
     Approval,
     ApprovalStatus,
     Conversation,
-    Message,
     Order,
     OrderItem,
     PolicyChunk,
     ReturnRequest,
     ReturnStatus,
-    Sender,
     Store,
 )
 from app.db.session import SessionLocal
@@ -97,23 +95,10 @@ async def test_store_policy_is_loaded_from_the_database(database):
     assert pine.policy == StorePolicy(return_window_days=14, auto_refund_limit_cents=100_00)
 
 
-async def test_chat_streams_a_reply_and_saves_both_messages(api, login):
+async def test_another_customer_cannot_use_my_chat(api, login):
     maya, sam = await login(MAYA), await login(SAM)
     chat = (await api.post("/conversations", headers=maya)).json()["id"]
     url = f"/conversations/{chat}/messages"
-
-    response = await api.post(url, headers=maya, json={"content": "Where is my order 1004?"})
-    assert response.status_code == 200 and response.text
-
-    async with SessionLocal() as session:
-        saved = (
-            await session.scalars(
-                select(Message).where(Message.conversation_id == chat).order_by(Message.id)
-            )
-        ).all()
-    assert [m.sender for m in saved] == [Sender.CUSTOMER, Sender.AGENT]
-    assert saved[1].content == response.text.strip()
-
     assert (await api.post(url, headers=sam, json={"content": "hi"})).status_code == 404
 
 

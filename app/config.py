@@ -15,8 +15,7 @@ class Settings(BaseSettings):
     mock_store_url: str = "http://127.0.0.1:8001"
     web_origin: str = "http://localhost:5173"
     jwt_secret: SecretStr = SecretStr(DEV_JWT_SECRET)
-
-    llm_model: str = "claude-opus-5-6"
+    llm_model: str = "openai/gpt-oss-120b"
     stripe_secret_key: SecretStr | None = None
 
     @model_validator(mode="after")

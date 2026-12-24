@@ -12,13 +12,14 @@ export default function App() {
   return (
     <>
       <header>
-        <strong>{session.user.store_name} support</strong>
-        <span>
-          {session.user.name} ({session.user.role}){' '}
-          <button className="quiet" onClick={() => setSession(null)}>
+        <strong className="brand">{session.user.store_name} support</strong>
+        <div className="account">
+          <span>{session.user.name}</span>
+          <span className="role">{session.user.role}</span>
+          <button className="secondary" onClick={() => setSession(null)}>
             Sign out
           </button>
-        </span>
+        </div>
       </header>
       {session.user.role === 'manager' ? (
         <Approvals token={session.token} />
@@ -41,22 +42,31 @@ function SignIn({ onSignIn }: { onSignIn: (session: Session) => void }) {
 
   return (
     <main className="sign-in">
-      <h1>Store support</h1>
-      <p>Choose a test user. Customers see the chat, managers see refund approvals. Each store only sees its own data.</p>
-      {users?.length === 0 && <p>No test users yet. Run the seed command from the README.</p>}
+      <div className="intro">
+        <h1>Store support</h1>
+        <p className="lead">
+          Choose a test user. Customers see the chat, managers see refund approvals. Each store only
+          sees its own data.
+        </p>
+      </div>
+      {users?.length === 0 && (
+        <p className="empty">No test users yet. Run the seed command from the README.</p>
+      )}
       {stores.map((store) => (
         <section key={store}>
           <h2>{store}</h2>
-          {users
-            ?.filter((user) => user.store_name === store)
-            .map((user) => (
-              <button
-                key={user.id}
-                onClick={() => login(user.id).then(onSignIn, (e) => setError(errorText(e)))}
-              >
-                {user.name} ({user.role})
-              </button>
-            ))}
+          <div className="users">
+            {users
+              ?.filter((user) => user.store_name === store)
+              .map((user) => (
+                <button
+                  key={user.id}
+                  onClick={() => login(user.id).then(onSignIn, (e) => setError(errorText(e)))}
+                >
+                  {user.name} <span className="role">{user.role}</span>
+                </button>
+              ))}
+          </div>
         </section>
       ))}
       {error && <p role="alert">{error}</p>}

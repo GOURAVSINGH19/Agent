@@ -33,6 +33,6 @@ class LLM(Protocol):
 @lru_cache
 def get_llm() -> LLM:
     # Imported on first use because loading the SDK slows down every start and reload.
-    from app.llm.claude import ClaudeLLM
+    from app.llm.groq import GroqLLM
 
-    return ClaudeLLM(get_settings().llm_model)
+    return GroqLLM(get_settings().llm_model)

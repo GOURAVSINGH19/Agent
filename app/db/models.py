@@ -46,6 +46,12 @@ class Route(enum.StrEnum):
     HUMAN = "human"
 
 
+class ConversationStatus(enum.StrEnum):
+    ACTIVE = "active"
+    WAITING_FOR_HUMAN = "waiting_for_human"
+    CLOSED = "closed"
+
+
 class Sender(enum.StrEnum):
     CUSTOMER = "customer"
     AGENT = "agent"
@@ -157,6 +163,10 @@ class Conversation(Base):
     user_id: Mapped[int] = mapped_column(index=True)
     route: Mapped[Route | None] = mapped_column(_enum(Route))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    route: Mapped[Route | None] = mapped_column(_enum(Route))
+    status: Mapped[ConversationStatus] = mapped_column(
+        _enum(ConversationStatus), default=ConversationStatus.ACTIVE, server_default="active"
+    )
 
 
 class Message(Base):
