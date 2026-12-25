@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.agents.return_planner import ReturnDetails
 from app.db.models import Approval, Conversation, ReturnRequest, ReturnStatus, User
-from app.db.session import SessionLocal
+from app.db.session import AdminSession
 from app.tools import payments, store
 from app.tools.returns import (
     ALREADY,
@@ -21,7 +21,7 @@ MAYA, SAM, PINE_MAYA = 1, 2, 4
 
 
 async def submit(user_id, order_number, condition="good"):
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         user = await session.get_one(User, user_id)
         conversation = Conversation(store_id=user.store_id, user_id=user.id)
         session.add(conversation)
@@ -31,7 +31,7 @@ async def submit(user_id, order_number, condition="good"):
 
 
 async def saved():
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         return list(await session.scalars(select(ReturnRequest)))
 
 
@@ -49,7 +49,7 @@ async def test_a_refund_at_the_limit_waits_for_a_manager(shop):
     assert request.status is ReturnStatus.PENDING_APPROVAL
     assert request.rma_id is None and request.stripe_refund_id is None
     assert "waiting for a manager" in text
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         approval = await session.scalar(select(Approval))
         assert approval.return_request_id == request.id
 
@@ -135,7 +135,7 @@ async def test_a_return_that_waits_for_a_manager_is_never_paid(shop):
     await submit(SAM, "1007")
     assert await finish_approved_returns() == (0, 0)
     [request] = await saved()
-    async with SessionLocal() as session, store.client("harbor") as http:
+    async with AdminSession() as session, store.client("harbor") as http:
         with pytest.raises(ValueError):
             await finish_return(session, http, request)
     assert len(shop) == 0

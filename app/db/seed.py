@@ -6,14 +6,14 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.db.models import Order, OrderItem, Store, User
-from app.db.session import SessionLocal, engine
+from app.db.session import AdminSession, admin_engine
 from mock_store.data import ORDERS, STORES, USERS, purchased_at
 
 
 async def seed() -> None:
     if get_settings().app_env == "prod":
         raise SystemExit("Refusing to load fake data when APP_ENV=prod")
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         for store in STORES:
             await session.merge(Store(**store))
         await session.flush()
@@ -45,7 +45,7 @@ async def seed() -> None:
 
 async def main() -> None:
     await seed()
-    await engine.dispose()
+    await admin_engine.dispose()
     print(f"Seeded {len(STORES)} stores, {len(USERS)} users and {len(ORDERS)} orders")
 
 

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { decideApproval, dollars, errorText, listApprovals, type Approval } from './api'
+import { decideApproval, dollars, errorText, listApprovals, type Approval, type Auth } from './api'
 
-export function Approvals({ token }: { token: string }) {
+export function Approvals({ auth }: { auth: Auth }) {
   const [approvals, setApprovals] = useState<Approval[] | null>(null)
   const [deciding, setDeciding] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   const load = useCallback(
-    () => listApprovals(token).then(setApprovals, (e) => setError(errorText(e))),
-    [token],
+    () => listApprovals(auth).then(setApprovals, (e) => setError(errorText(e))),
+    [auth],
   )
 
   useEffect(() => {
@@ -19,7 +19,7 @@ export function Approvals({ token }: { token: string }) {
     setDeciding(id)
     setError('')
     try {
-      await decideApproval(token, id, decision)
+      await decideApproval(auth, id, decision)
     } catch (e) {
       setError(errorText(e))
     }

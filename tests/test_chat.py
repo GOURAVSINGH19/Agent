@@ -6,7 +6,7 @@ from app.agents.router import RouteDecision
 from app.agents.support import ACKNOWLEDGEMENT, HANDOVER
 from app.api.chat import WAITING
 from app.db.models import Conversation, ConversationStatus, Message, Route, Sender
-from app.db.session import SessionLocal
+from app.db.session import AdminSession
 from app.llm.client import LLMError, get_llm
 from app.main import app
 from app.policy.embeddings import get_embedder
@@ -67,7 +67,7 @@ def chat(api, login):
 
 
 async def saved(chat_id):
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         conversation = await session.scalar(select(Conversation).where(Conversation.id == chat_id))
         messages = await session.scalars(
             select(Message).where(Message.conversation_id == chat_id).order_by(Message.id)

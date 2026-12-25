@@ -6,7 +6,7 @@ from pathlib import Path
 from sqlalchemy import delete, select
 
 from app.db.models import PolicyChunk, Store
-from app.db.session import SessionLocal, engine
+from app.db.session import AdminSession, admin_engine
 from app.policy.embeddings import Embedder, get_embedder
 
 POLICY_FOLDER = Path(__file__).with_name("stores")
@@ -24,7 +24,7 @@ def split_policy(text: str) -> list[tuple[str, str]]:
 async def index_policies(embedder: Embedder) -> int:
     """Replace the saved passages of every store. Returns how many were saved."""
     total = 0
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         for store in (await session.scalars(select(Store))).all():
             text = (POLICY_FOLDER / f"{store.slug}.md").read_text(encoding="utf-8")
             parts = split_policy(text)
@@ -42,7 +42,7 @@ async def index_policies(embedder: Embedder) -> int:
 
 async def main() -> None:
     total = await index_policies(get_embedder())
-    await engine.dispose()
+    await admin_engine.dispose()
     print(f"Saved {total} policy passages")
 
 

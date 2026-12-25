@@ -1,75 +1,84 @@
-import { useEffect, useState } from 'react'
-import { errorText, listDevUsers, login, type User } from './api'
+import { useAuth, useClerk, SignIn } from '@clerk/react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { errorText, me, type Auth, type User } from './api'
 import { Approvals } from './Approvals'
 import { Chat } from './Chat'
 
-type Session = { token: string; user: User }
+/** Each store links to the app as ?store=its-slug. Kept for the trip through Clerk. */
+function chosenStore(): string {
+  const named = new URLSearchParams(window.location.search).get('store')
+  if (named) sessionStorage.setItem('store', named)
+  return named ?? sessionStorage.getItem('store') ?? ''
+}
 
 export default function App() {
-  const [session, setSession] = useState<Session | null>(null)
+  const { isLoaded, isSignedIn, userId } = useAuth()
+  const store = chosenStore()
 
-  if (!session) return <SignIn onSignIn={setSession} />
+  if (!store) {
+    return <Notice>Open the support link from your store. It ends in ?store= and its name.</Notice>
+  }
+  if (!isLoaded) return <Notice>Loading…</Notice>
+  if (!isSignedIn) {
+    return (
+      <main className="sign-in">
+        <SignIn routing="hash" fallbackRedirectUrl={`/?store=${encodeURIComponent(store)}`} />
+      </main>
+    )
+  }
+  // The key starts everything again when another person signs in.
+  return <Account key={userId} store={store} />
+}
+
+function Account({ store }: { store: string }) {
+  const { getToken } = useAuth()
+  const { signOut } = useClerk()
+  const [user, setUser] = useState<User | null>(null)
+  const [error, setError] = useState('')
+
+  // The pages reload when `auth` changes, so it must not change on every render.
+  const latestGetToken = useRef(getToken)
+  useEffect(() => {
+    latestGetToken.current = getToken
+  }, [getToken])
+  const auth = useMemo<Auth>(() => ({ getToken: () => latestGetToken.current(), store }), [store])
+
+  useEffect(() => {
+    me(auth).then(setUser, (e) => setError(errorText(e)))
+  }, [auth])
+
+  if (error) {
+    return (
+      <Notice>
+        <span role="alert">{error}</span>
+        <button className="secondary" onClick={() => signOut()}>
+          Sign out
+        </button>
+      </Notice>
+    )
+  }
+  if (!user) return <Notice>Loading…</Notice>
   return (
     <>
       <header>
-        <strong className="brand">{session.user.store_name} support</strong>
+        <strong className="brand">{user.store_name} support</strong>
         <div className="account">
-          <span>{session.user.name}</span>
-          <span className="role">{session.user.role}</span>
-          <button className="secondary" onClick={() => setSession(null)}>
+          <span>{user.name}</span>
+          <span className="role">{user.role}</span>
+          <button className="secondary" onClick={() => signOut()}>
             Sign out
           </button>
         </div>
       </header>
-      {session.user.role === 'manager' ? (
-        <Approvals token={session.token} />
-      ) : (
-        <Chat token={session.token} />
-      )}
+      {user.role === 'manager' ? <Approvals auth={auth} /> : <Chat auth={auth} />}
     </>
   )
 }
 
-function SignIn({ onSignIn }: { onSignIn: (session: Session) => void }) {
-  const [users, setUsers] = useState<User[] | null>(null)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    listDevUsers().then(setUsers, (e) => setError(errorText(e)))
-  }, [])
-
-  const stores = [...new Set(users?.map((user) => user.store_name))]
-
+function Notice({ children }: { children: ReactNode }) {
   return (
     <main className="sign-in">
-      <div className="intro">
-        <h1>Store support</h1>
-        <p className="lead">
-          Choose a test user. Customers see the chat, managers see refund approvals. Each store only
-          sees its own data.
-        </p>
-      </div>
-      {users?.length === 0 && (
-        <p className="empty">No test users yet. Run the seed command from the README.</p>
-      )}
-      {stores.map((store) => (
-        <section key={store}>
-          <h2>{store}</h2>
-          <div className="users">
-            {users
-              ?.filter((user) => user.store_name === store)
-              .map((user) => (
-                <button
-                  key={user.id}
-                  onClick={() => login(user.id).then(onSignIn, (e) => setError(errorText(e)))}
-                >
-                  {user.name} <span className="role">{user.role}</span>
-                </button>
-              ))}
-          </div>
-        </section>
-      ))}
-      {error && <p role="alert">{error}</p>}
+      <p className="empty">{children}</p>
     </main>
   )
 }

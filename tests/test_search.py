@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.db.models import PolicyChunk
-from app.db.session import SessionLocal
+from app.db.session import AdminSession
 from app.policy.index import index_policies, split_policy
 from app.policy.retrieval import PASSAGES, search_policy, search_text
 from tests.fakes import FakeEmbedder
@@ -46,7 +46,7 @@ async def test_a_search_never_returns_another_stores_policy(database):
 
 async def test_indexing_again_does_not_make_copies(database):
     async def count():
-        async with SessionLocal() as session:
+        async with AdminSession() as session:
             return await session.scalar(select(func.count()).select_from(PolicyChunk))
 
     before = await count()

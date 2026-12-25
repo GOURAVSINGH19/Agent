@@ -12,7 +12,7 @@ from app.agents.support import Turn, answer
 from app.api.auth import CurrentUser, Session
 from app.api.orders import all_owned_orders
 from app.db.models import Conversation, ConversationStatus, Message, Order, Route, Sender, User
-from app.db.session import SessionLocal
+from app.db.session import store_session
 from app.llm.client import LLM, ChatMessage, get_llm
 from app.policy.embeddings import Embedder, get_embedder
 
@@ -146,7 +146,7 @@ async def _stream_and_save(
     changes: dict = {"route": turn.route}
     if turn.route is Route.HUMAN:
         changes["status"] = ConversationStatus.WAITING_FOR_HUMAN
-    async with SessionLocal() as session:
+    async with store_session(conversation.store_id) as session:
         session.add(_message(conversation, Sender.AGENT, turn.reply.strip()))
         await session.execute(
             update(Conversation).where(Conversation.id == conversation.id).values(**changes)

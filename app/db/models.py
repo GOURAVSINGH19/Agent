@@ -107,13 +107,19 @@ class Store(Base):
 class User(Base):
     __tablename__ = "users"
     # The same person can shop at two stores, so an email is unique only within one.
-    __table_args__ = (UniqueConstraint("store_id", "email"), UniqueConstraint("store_id", "id"))
+    __table_args__ = (
+        UniqueConstraint("store_id", "email"),
+        UniqueConstraint("store_id", "id"),
+        UniqueConstraint("store_id", "clerk_user_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     store_id: Mapped[int] = mapped_column(ForeignKey("stores.id"))
     email: Mapped[str] = mapped_column(String(320))
     name: Mapped[str] = mapped_column(String(200))
     role: Mapped[Role] = mapped_column(_enum(Role))
+    # Set at the first sign-in.
+    clerk_user_id: Mapped[str | None] = mapped_column(String(255))
 
     store: Mapped[Store] = relationship(lazy="joined")
 

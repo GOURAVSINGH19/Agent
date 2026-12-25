@@ -11,7 +11,7 @@ from app.agents.return_planner import plan_return
 from app.agents.router import choose_route
 from app.api.orders import all_owned_orders
 from app.db.models import Order, Route, User
-from app.db.session import SessionLocal
+from app.db.session import store_session
 from app.llm.client import LLM, ChatMessage
 from app.policy.embeddings import Embedder
 from app.policy.retrieval import search_policy, search_text
@@ -50,7 +50,7 @@ async def answer(
                 details = await plan_return(llm, orders, history)
                 result = await submit_return(user, conversation_id, details, now)
                 # Load the orders again, because the return may have changed them.
-                async with SessionLocal() as session:
+                async with store_session(user.store_id) as session:
                     orders = await all_owned_orders(session, user)
             passages = await search_policy(embedder, user.store_id, search_text(history))
             prompt = qa.build_prompt(user.store.name, passages, orders, result, now)

@@ -21,9 +21,15 @@ export type Approval = {
 
 const BASE = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000'
 
-async function request(path: string, token?: string, body?: unknown): Promise<Response> {
-  const headers: Record<string, string> = {}
-  if (token) headers.Authorization = `Bearer ${token}`
+/** How to prove who is asking: a fresh Clerk token each time, and the store they are at. */
+export type Auth = { getToken: () => Promise<string | null>; store: string }
+
+async function request(path: string, auth: Auth, body?: unknown): Promise<Response> {
+  // Clerk's tokens live about a minute, so ask for one with every request.
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${await auth.getToken()}`,
+    'X-Store': auth.store,
+  }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
 
   let response: Response
@@ -44,26 +50,22 @@ async function request(path: string, token?: string, body?: unknown): Promise<Re
   return response
 }
 
-export const listDevUsers = async (): Promise<User[]> =>
-  (await request('/auth/dev-users')).json()
+export const me = async (auth: Auth): Promise<User> => (await request('/auth/me', auth)).json()
 
-export const login = async (userId: number): Promise<{ token: string; user: User }> =>
-  (await request('/auth/dev-login', undefined, { user_id: userId })).json()
+export const listOrders = async (auth: Auth): Promise<Order[]> =>
+  (await request('/orders', auth)).json()
 
-export const listOrders = async (token: string): Promise<Order[]> =>
-  (await request('/orders', token)).json()
-
-export const startConversation = async (token: string): Promise<string> =>
-  (await (await request('/conversations', token, {})).json()).id
+export const startConversation = async (auth: Auth): Promise<string> =>
+  (await (await request('/conversations', auth, {})).json()).id
 
 /** Sends a message and calls `onText` with the reply so far each time more arrives. */
 export async function sendMessage(
-  token: string,
+  auth: Auth,
   conversationId: string,
   content: string,
   onText: (text: string) => void,
 ): Promise<void> {
-  const response = await request(`/conversations/${conversationId}/messages`, token, { content })
+  const response = await request(`/conversations/${conversationId}/messages`, auth, { content })
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
   let text = ''
   for (;;) {
@@ -77,22 +79,22 @@ export async function sendMessage(
 export type SavedMessage = { sender: 'customer' | 'agent'; content: string }
 
 export const latestConversation = async (
-  token: string,
+  auth: Auth,
 ): Promise<{ id: string; messages: SavedMessage[] } | null> =>
-  (await request('/conversations/latest', token)).json()
+  (await request('/conversations/latest', auth)).json()
 
-export const listMessages = async (token: string, id: string): Promise<SavedMessage[]> =>
-  (await request(`/conversations/${id}/messages`, token)).json()
+export const listMessages = async (auth: Auth, id: string): Promise<SavedMessage[]> =>
+  (await request(`/conversations/${id}/messages`, auth)).json()
 
-export const listApprovals = async (token: string): Promise<Approval[]> =>
-  (await request('/approvals', token)).json()
+export const listApprovals = async (auth: Auth): Promise<Approval[]> =>
+  (await request('/approvals', auth)).json()
 
 export const decideApproval = async (
-  token: string,
+  auth: Auth,
   id: string,
   decision: 'approved' | 'rejected',
 ): Promise<void> => {
-  await request(`/approvals/${id}/decision`, token, { decision })
+  await request(`/approvals/${id}/decision`, auth, { decision })
 }
 
 export const dollars = (cents: number) =>

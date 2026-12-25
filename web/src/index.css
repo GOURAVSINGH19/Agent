@@ -94,19 +94,7 @@ header {
 main { max-width: 1040px; margin: 0 auto; padding: 24px 20px; }
 
 /* Sign-in */
-.sign-in { max-width: 424px; display: grid; gap: 24px; padding-top: 12vh; }
-.sign-in .intro { display: grid; gap: 8px; }
-.sign-in section { display: grid; gap: 8px; animation: enter var(--duration-fast) var(--ease-smooth-out); }
-.users { padding: 4px; border-radius: 16px; background: var(--card); box-shadow: var(--card-shadow); }
-.users button {
-  width: 100%; height: 44px; justify-content: space-between; padding: 0 12px; border-radius: 12px;
-  color: var(--text-strong); background: transparent; box-shadow: none;
-}
-.users .role { font-weight: 400; }
-.users button:active:not(:disabled) { scale: 0.98; }
-@media (hover: hover) {
-  .users button:hover:not(:disabled) { background: var(--fill-2); }
-}
+.sign-in { display: grid; justify-items: center; gap: 24px; padding-top: 12vh; }
 
 /* Approvals */
 .approvals { max-width: 720px; display: grid; gap: 24px; padding-top: 48px; }
@@ -221,5 +209,5 @@ input::placeholder { color: var(--label); opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  button:active:not(:disabled), .users button:active:not(:disabled) { scale: none; }
+  button:active:not(:disabled) { scale: none; }
 }

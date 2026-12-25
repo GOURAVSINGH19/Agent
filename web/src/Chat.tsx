@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   dollars,
   errorText,
+  type Auth,
   latestConversation,
   listMessages,
   listOrders,
@@ -12,7 +13,7 @@ import {
 
 type Line = { from: 'customer' | 'agent'; text: string }
 
-export function Chat({ token }: { token: string }) {
+export function Chat({ auth }: { auth: Auth }) {
   const [orders, setOrders] = useState<Order[]>([])
   const [lines, setLines] = useState<Line[]>([])
   const [draft, setDraft] = useState('')
@@ -24,7 +25,7 @@ export function Chat({ token }: { token: string }) {
 
   // Show the newest chat again, so that messages sent while we were away are not lost.
   useEffect(() => {
-    latestConversation(token).then(
+    latestConversation(auth).then(
       (chat) => {
         if (!chat || conversationId.current) return
         conversationId.current = chat.id
@@ -32,14 +33,14 @@ export function Chat({ token }: { token: string }) {
       },
       (e) => setError(errorText(e)),
     )
-  }, [token])
+  }, [auth])
 
   // Look for new messages, such as a manager's decision.
   useEffect(() => {
     const timer = setInterval(async () => {
       const id = conversationId.current
       if (!id || sending.current) return
-      const saved = await listMessages(token, id).catch(() => null)
+      const saved = await listMessages(auth, id).catch(() => null)
       if (!saved || sending.current || id !== conversationId.current) return
       setLines((current) => {
         // A reply on screen starts with "Let me check that", so compare the ends.
@@ -51,11 +52,11 @@ export function Chat({ token }: { token: string }) {
       })
     }, 3000)
     return () => clearInterval(timer)
-  }, [token])
+  }, [auth])
 
   useEffect(() => {
-    listOrders(token).then(setOrders, (e) => setError(errorText(e)))
-  }, [token])
+    listOrders(auth).then(setOrders, (e) => setError(errorText(e)))
+  }, [auth])
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'nearest' })
@@ -72,8 +73,8 @@ export function Chat({ token }: { token: string }) {
     setDraft('')
     setLines(before)
     try {
-      conversationId.current ??= await startConversation(token)
-      await sendMessage(token, conversationId.current, content, (text) =>
+      conversationId.current ??= await startConversation(auth)
+      await sendMessage(auth, conversationId.current, content, (text) =>
         setLines([...before, { from: 'agent', text }]),
       )
     } catch (e) {

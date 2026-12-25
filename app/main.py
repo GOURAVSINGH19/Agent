@@ -8,11 +8,12 @@ from sqlalchemy import text
 from app.api import approvals, auth, chat, orders
 from app.api.auth import Session
 from app.config import get_settings
-from app.db.session import engine
+from app.db.session import check_role_is_restricted, engine
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    await check_role_is_restricted()
     yield
     await engine.dispose()
 
@@ -22,7 +23,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[get_settings().web_origin],
     allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Store"],
 )
 for module in (auth, orders, chat, approvals):
     app.include_router(module.router)

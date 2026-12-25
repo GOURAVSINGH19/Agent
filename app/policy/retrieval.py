@@ -3,7 +3,7 @@
 from sqlalchemy import select
 
 from app.db.models import PolicyChunk
-from app.db.session import SessionLocal
+from app.db.session import store_session
 from app.llm.client import ChatMessage
 from app.policy.embeddings import Embedder
 
@@ -19,7 +19,7 @@ def search_text(history: list[ChatMessage]) -> str:
 async def search_policy(embedder: Embedder, store_id: int, text: str) -> list[PolicyChunk]:
     """The passages of this one store that are closest in meaning to `text`, best first."""
     [vector] = await embedder.embed([text])
-    async with SessionLocal() as session:
+    async with store_session(store_id) as session:
         passages = await session.scalars(
             select(PolicyChunk)
             .where(PolicyChunk.store_id == store_id)

@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.return_planner import ReturnDetails
@@ -22,7 +22,7 @@ from app.db.models import (
     Store,
     User,
 )
-from app.db.session import SessionLocal, engine
+from app.db.session import SessionLocal, engine, store_session
 from app.policy.rules import check_return, refund_needs_manager
 from app.tools import payments, store
 
@@ -49,7 +49,7 @@ async def submit_return(
     if not number:
         return ASK_ORDER
 
-    async with SessionLocal() as session:
+    async with store_session(user.store_id) as session:
         order = await owned_order(session, user, number)
         if order is None:
             return NOT_FOUND
@@ -144,13 +144,13 @@ def describe(request: ReturnRequest) -> str:
             return f"The refund of {refund} is approved, but not paid yet."
 
 
-async def after_decision(return_request_id: uuid.UUID) -> None:
+async def after_decision(return_request_id: uuid.UUID, store_id: int) -> None:
     """A manager has decided: pay if it was a yes, and tell the customer in their chat.
 
     It never raises, because the decision is already saved.
     """
     try:
-        async with SessionLocal() as session:
+        async with store_session(store_id) as session:
             request = await session.get_one(ReturnRequest, return_request_id)
             if request.status is ReturnStatus.APPROVED:
                 slug = await session.scalar(select(Store.slug).where(Store.id == request.store_id))
@@ -205,20 +205,26 @@ async def _tell_customer(session: AsyncSession, request: ReturnRequest) -> None:
 
 async def finish_approved_returns() -> tuple[int, int]:
     """Pay every approved return that has no refund yet. Returns (paid, failed)."""
-    paid = failed = 0
     async with SessionLocal() as session:
-        found = await session.scalars(
-            select(ReturnRequest).where(ReturnRequest.status == ReturnStatus.APPROVED)
-        )
-        for request in found.all():
-            slug = await session.scalar(select(Store.slug).where(Store.id == request.store_id))
-            try:
-                async with store.client(slug) as http:
-                    await finish_return(session, http, request)
-                paid += 1
-            except Exception:
-                logger.exception("Return %s is still not paid", request.id)
-                failed += 1
+        store_ids = list(await session.scalars(select(func.all_store_ids())))
+    paid = failed = 0
+    for store_id in store_ids:
+        async with store_session(store_id) as session:
+            slug = await session.scalar(select(Store.slug).where(Store.id == store_id))
+            found = await session.scalars(
+                select(ReturnRequest).where(ReturnRequest.status == ReturnStatus.APPROVED)
+            )
+            for request in found.all():
+                request_id = request.id
+                try:
+                    async with store.client(slug) as http:
+                        await finish_return(session, http, request)
+                    paid += 1
+                except Exception:
+                    logger.exception("Return %s is still not paid", request_id)
+                    # One failure must not spoil the session for the others.
+                    await session.rollback()
+                    failed += 1
     return paid, failed
 
 

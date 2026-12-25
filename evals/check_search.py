@@ -9,7 +9,7 @@ import asyncio
 from sqlalchemy import select
 
 from app.db.models import Store
-from app.db.session import SessionLocal, engine
+from app.db.session import AdminSession, admin_engine, engine
 from app.policy.embeddings import get_embedder
 from app.policy.retrieval import PASSAGES, search_policy
 
@@ -31,7 +31,7 @@ QUESTIONS = [
 
 async def main() -> None:
     first = found = 0
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         stores = (await session.scalars(select(Store).order_by(Store.id))).all()
     for store in stores:
         for question, expected in QUESTIONS:
@@ -44,6 +44,7 @@ async def main() -> None:
     total = len(stores) * len(QUESTIONS)
     print(f"Right passage first: {first} of {total}")
     print(f"Right passage in the best {PASSAGES}: {found} of {total}")
+    await admin_engine.dispose()
     await engine.dispose()
 
 

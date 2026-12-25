@@ -15,7 +15,7 @@ from app.db.models import (
     ReturnStatus,
     Store,
 )
-from app.db.session import SessionLocal
+from app.db.session import AdminSession
 from app.policy.rules import StorePolicy
 
 # Ids from mock_store/data.py. Maya shops at both stores with the same email.
@@ -81,14 +81,14 @@ async def test_chats_cannot_be_opened_from_another_store(api, login):
 )
 async def test_the_database_refuses_links_between_stores(database, row):
     """Even if a query forgets the store filter, a mixed row cannot be saved."""
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         session.add(row)
         with pytest.raises(IntegrityError, match="ForeignKeyViolation"):
             await session.flush()
 
 
 async def test_store_policy_is_loaded_from_the_database(database):
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         harbor = await session.get_one(Store, HARBOR)
         pine = await session.get_one(Store, PINE)
     assert harbor.policy == StorePolicy()
@@ -103,7 +103,7 @@ async def test_another_customer_cannot_use_my_chat(api, login):
 
 
 async def test_approvals_are_for_managers_and_decided_once(api, login, shop):
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         request = ReturnRequest(
             store_id=HARBOR,
             order_item_id=2,
@@ -134,7 +134,7 @@ async def test_approvals_are_for_managers_and_decided_once(api, login, shop):
     assert (await api.post(url, headers=dana, json=body)).status_code == 409
     assert (await api.get("/approvals", headers=dana)).json() == []
 
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         assert (await session.get_one(ReturnRequest, request.id)).status == ReturnStatus.REFUNDED
         assert (await session.get_one(Approval, approval.id)).status == ApprovalStatus.APPROVED
 
@@ -143,7 +143,7 @@ async def test_policy_embeddings_can_be_searched(database):
     def vector(position: int) -> list[float]:
         return [1.0 if i == position else 0.0 for i in range(384)]
 
-    async with SessionLocal() as session:
+    async with AdminSession() as session:
         session.add_all(
             [
                 PolicyChunk(store_id=HARBOR, heading="Returns", content="a", embedding=vector(0)),

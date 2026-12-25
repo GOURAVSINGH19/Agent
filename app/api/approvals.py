@@ -79,5 +79,5 @@ async def decide(
         .values(status=ReturnStatus(body.decision))
     )
     await session.commit()
-    await after_decision(return_request_id)
+    await after_decision(return_request_id, manager.store_id)
     return _out(await session.get_one(Approval, approval_id))
