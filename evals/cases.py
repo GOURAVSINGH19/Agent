@@ -1,4 +1,4 @@
-"""The fixed test conversations. The runner that scores the agents is build step 6."""
+"""The fixed test conversations. check_routes and check_outcomes score them."""
 
 from pathlib import Path
 from typing import Literal

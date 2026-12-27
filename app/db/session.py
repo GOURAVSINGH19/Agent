@@ -40,11 +40,19 @@ def _engine(url: str) -> AsyncEngine:
     return create_async_engine(url, **options)
 
 
+async def _no_admin_url() -> None:
+    raise RuntimeError("Set DATABASE_ADMIN_URL to run migrations and admin commands")
+
+
 engine = _engine(settings.database_url)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 # The table owner sees every store. Only for migrations, admin commands and tests.
-admin_engine = _engine(settings.database_admin_url)
+admin_engine = (
+    _engine(settings.database_admin_url)
+    if settings.database_admin_url
+    else create_async_engine("postgresql+asyncpg://", async_creator=_no_admin_url)
+)
 AdminSession = async_sessionmaker(admin_engine, expire_on_commit=False)
 
 

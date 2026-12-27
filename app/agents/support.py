@@ -12,7 +12,7 @@ from app.agents.router import choose_route
 from app.api.orders import all_owned_orders
 from app.db.models import Order, Route, User
 from app.db.session import store_session
-from app.llm.client import LLM, ChatMessage
+from app.llm.client import LLM, ChatMessage, LLMError
 from app.policy.embeddings import Embedder
 from app.policy.retrieval import search_policy, search_text
 from app.tools.returns import submit_return
@@ -30,6 +30,15 @@ class Turn:
 
     route: Route | None = None
     reply: str = ""
+    # The router's own choice. `route` changes to HUMAN when something breaks.
+    chosen_route: Route | None = None
+    error: str | None = None
+
+
+def describe_error(error: Exception) -> str:
+    """Safe to save: other libraries can put customer data in their messages, so those are cut."""
+    name = type(error).__name__
+    return f"{name}: {error}" if isinstance(error, LLMError) else name
 
 
 async def answer(
@@ -43,7 +52,7 @@ async def answer(
 ) -> AsyncIterator[str]:
     yield ACKNOWLEDGEMENT
     try:
-        turn.route = await choose_route(llm, history)
+        turn.route = turn.chosen_route = await choose_route(llm, history)
         if turn.route is not Route.HUMAN:
             now, result = datetime.now(UTC), NOTHING_DONE
             if turn.route is Route.RETURN:
@@ -57,9 +66,12 @@ async def answer(
             async for text in qa.reply(llm, prompt, history):
                 turn.reply += text
                 yield text
-    except Exception:
+        if turn.route is not Route.HUMAN and not turn.reply.strip():
+            turn.error = "The model gave an empty reply"
+    except Exception as error:
         # Whatever broke, the customer must not be left with a dead chat.
         logger.exception("Could not answer, so passing the chat to a person")
+        turn.error = describe_error(error)
         turn.route = Route.HUMAN
 
     if turn.route is Route.HUMAN or not turn.reply.strip():

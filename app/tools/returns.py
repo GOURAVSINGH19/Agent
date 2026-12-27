@@ -35,6 +35,7 @@ ASK_CONDITION = (
     "unused or only tried on, undamaged, and has all its parts."
 )
 NOT_FOUND = "Nothing was done. This order is not on the customer's account."
+DECLINED = "The return was declined."
 ALREADY = (
     "This item was already returned in an earlier request, so no new return was made. "
     "Tell the customer that. "
@@ -66,7 +67,7 @@ async def submit_return(
                 good_condition=details.condition != "bad",
             )
             if not decision.allowed:
-                return f"The return was declined. {decision.reason}"
+                return f"{DECLINED} {decision.reason}"
             if details.condition == "unknown":
                 return ASK_CONDITION.format(number=order.number, item=item.name)
             await _save(session, user, conversation_id, item, details.reason)

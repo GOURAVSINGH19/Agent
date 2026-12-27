@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import CurrentUser, Session
-from app.db.models import Order, User
+from app.db.models import Order, ReturnStatus, User
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -16,6 +16,7 @@ class ItemOut(BaseModel):
     name: str
     category: str
     price_cents: int
+    return_status: ReturnStatus | None
 
 
 class OrderOut(BaseModel):

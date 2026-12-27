@@ -60,7 +60,7 @@ Green parts work today. Dashed yellow parts are planned or only partly built. To
 | Component | Job | State |
 |---|---|---|
 | Stores | One row per store, with its return days, refund limit and exchange rules | Built. A settings screen is planned |
-| Web app | Customer chat, manager approval screen | Built |
+| Web app | Customer chat, manager screens for refunds and waiting chats | Built |
 | API | Sign-in, ownership checks, saving messages, streaming replies | Built. Sign-in is Clerk |
 | Gateway duties | Rate limits, duplicate-message checks, hiding card numbers | Planned, inside the API at first |
 | Router agent | Labels each message: return, exchange, order status, question or human | Planned, step 2 |
@@ -71,7 +71,7 @@ Green parts work today. Dashed yellow parts are planned or only partly built. To
 | Tools | Calls to the store, shipping and Stripe | Written. Stripe has not been called for real |
 | Approval queue | Holds refunds of $50 or more | Screen and decision work. Creating and resuming planned, step 5 |
 | Model interface | One place that knows which model provider is used | Built, not yet called for real |
-| Tracing and evals | Measures the targets in section 1 | 20 test conversations, runner planned, step 6 |
+| Tracing and evals | Measures the targets in section 1 | Built: a trace for each reply, and a runner that scores the 20 test conversations |
 
 ## 4. Main flows
 
@@ -167,7 +167,7 @@ Every table carries a `store_id`, and links between tables include it. An order 
 
 The store stays the source of truth for orders. Our copy is for ownership checks and quick reads, so a real Shopify connection will need syncing.
 
-**Still to add:** a status on `conversations` (active, waiting for a person, closed), a rating for CSAT, and a trace record for each reply.
+**Still to add:** a status on `conversations` (active, waiting for a person, closed), and a rating for CSAT.
 
 ## 6. API
 
@@ -180,9 +180,12 @@ The store stays the source of truth for orders. Our copy is for ownership checks
 | `GET /conversations/{id}/messages` | Customer | Pick up later messages, such as a manager's decision | Planned |
 | `GET /approvals` | Manager | Refunds waiting in their own store | Built |
 | `POST /approvals/{id}/decision` | Manager | Approve or reject, once | Built |
+| `GET /waiting-chats` | Manager | Chats in their own store that wait for a person, the longest wait first | Built |
+| `GET /waiting-chats/{id}/messages` | Manager | Read one of those chats | Built |
+| `POST /waiting-chats/{id}/messages` | Manager | Reply to the customer | Built |
 | `GET /health` | Monitoring | API and database are up | Built |
 
-The chat page will ask for new messages every few seconds. That is enough at this size, and a live connection can replace it later without changing the design.
+The chat page asks for new messages, and stops after a check that finds nothing new. It starts again when the customer comes back to the page or uses it, once they pause for a second and at most once every 30 seconds. That is enough at this size, and a live connection can replace it later without changing the design.
 
 ## 7. Key decisions
 
@@ -236,7 +239,7 @@ One reply can need three model calls: router, planner, then Q&A. Three in a row 
 
 An acknowledgement alone could make the numbers look better than the experience. We therefore record two times: **first text** (the target in section 1) and **the actual answer**.
 
-Each reply records its store, route, model, token count, tool calls, both times and the outcome. From that:
+Each reply records its store, route, model, token count, both times, the total time and any error, in `reply_traces`. Tool calls and the outcome are still to add. From that:
 
 - **Automation rate:** closed conversations where no person replied or approved, divided by all closed conversations.
 - **CSAT:** a 1 to 5 rating when the conversation closes.
@@ -276,7 +279,7 @@ The per-reply records in section 10 are kept per store, which is what billing wi
 1. **When is the refund paid?** The rules refund small returns at once, before the item is back. The condition is also only what the customer says. A limit on automatic refunds per customer would reduce abuse.
 2. **How busy is peak season?** Messages per second, across all stores, decides the model rate limit and the number of API copies.
 3. **What happens after a manager rejects?** Today an item can have only one return request, so a customer cannot ask again.
-4. **Who answers the "human" route, and when?** Outside working hours the customer needs an honest waiting time.
+4. **When is the "human" route answered?** A store's managers reply on their Chats page, but nothing notifies them yet, and a chat cannot be closed or given back to the agent. Outside working hours the customer needs an honest waiting time.
 5. **How long are chats kept?** They contain personal data, so there should be a deletion rule.
 6. **Who are the first stores?** One or two real brands willing to test this would settle most questions here, including which shop platform to connect first.
 7. **How will stores pay?** A monthly fee, a price per conversation, or both. Model cost per conversation has to be measured first.

@@ -72,7 +72,11 @@ Build the `Dockerfile` on any container host. Set:
 | `WEB_ORIGIN` | the web app's address, with no slash at the end |
 | `PAYMENTS` | `stripe` |
 | `STRIPE_SECRET_KEY` | a test key |
-| `GROQ_API_KEY` | the model key |
+| `LLM_PROVIDER` | `gemini` (default) or `groq` |
+| `GEMINI_API_KEY` | the model key when using Gemini |
+| `GEMINI_MODEL` | optional Gemini model; defaults to `gemini-helium` |
+| `GROQ_API_KEY` | the model key when using Groq |
+| `LLM_MODEL` | optional Groq model; defaults to `openai/gpt-oss-120b` |
 | `MOCK_STORE_URL` | the mock store's address |
 
 The mock store is a second service from the same image, with the command

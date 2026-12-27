@@ -1,152 +1,192 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import {
-  dollars,
-  errorText,
-  type Auth,
-  latestConversation,
-  listMessages,
-  listOrders,
-  sendMessage,
-  startConversation,
-  type Order,
-} from './api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { errorText, listOrders, type Auth, type Order, type User } from './api'
+import { ChatList } from './ChatList'
+import { Composer } from './Composer'
+import { Conversation } from './Conversation'
+import { Icon, type IconName } from './Icon'
+import { Orders } from './Orders'
+import { Shell } from './Shell'
+import { Traces } from './Traces'
+import { useChats } from './useChats'
 
-type Line = { from: 'customer' | 'agent'; text: string }
-
-export function Chat({ auth }: { auth: Auth }) {
-  const [orders, setOrders] = useState<Order[]>([])
-  const [lines, setLines] = useState<Line[]>([])
+export function Chat({ auth, user, onSignOut }: { auth: Auth; user: User; onSignOut: () => void }) {
+  const [orders, setOrders] = useState<Order[] | null>(null)
+  const [ordersError, setOrdersError] = useState('')
+  const [showOrders, setShowOrders] = useState(
+    () => window.matchMedia('(min-width: 1200px)').matches,
+  )
+  const [showTraces, setShowTraces] = useState(false)
   const [draft, setDraft] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const conversationId = useRef<string | null>(null)
-  const end = useRef<HTMLDivElement>(null)
-  const sending = useRef(false)
+  const field = useRef<HTMLTextAreaElement>(null)
 
-  // Show the newest chat again, so that messages sent while we were away are not lost.
-  useEffect(() => {
-    latestConversation(auth).then(
-      (chat) => {
-        if (!chat || conversationId.current) return
-        conversationId.current = chat.id
-        setLines(chat.messages.map((m) => ({ from: m.sender, text: m.content })))
+  const loadOrders = useCallback(() => {
+    listOrders(auth).then(
+      (found) => {
+        setOrders(found)
+        setOrdersError('')
       },
-      (e) => setError(errorText(e)),
+      (e) => setOrdersError(errorText(e)),
     )
   }, [auth])
+  useEffect(loadOrders, [loadOrders])
 
-  // Look for new messages, such as a manager's decision.
-  useEffect(() => {
-    const timer = setInterval(async () => {
-      const id = conversationId.current
-      if (!id || sending.current) return
-      const saved = await listMessages(auth, id).catch(() => null)
-      if (!saved || sending.current || id !== conversationId.current) return
-      setLines((current) => {
-        // A reply on screen starts with "Let me check that", so compare the ends.
-        const added = saved.filter(
-          (m) => m.sender === 'agent' && !current.some((l) => l.text.trim().endsWith(m.content)),
-        )
-        if (added.length === 0) return current
-        return [...current, ...added.map((m) => ({ from: m.sender, text: m.content }))]
-      })
-    }, 3000)
-    return () => clearInterval(timer)
-  }, [auth])
+  // A reply or a manager's decision can change a return, so the orders are loaded again.
+  const chat = useChats(auth, loadOrders)
+  const empty = !chat.loading && chat.messages.length === 0 && !chat.live
+  const title = chat.chats?.find((c) => c.id === chat.activeId)?.title
+  const error = chat.error || ordersError
 
-  useEffect(() => {
-    listOrders(auth).then(setOrders, (e) => setError(errorText(e)))
-  }, [auth])
-
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: 'nearest' })
-  }, [lines])
-
-  async function send(event: FormEvent) {
-    event.preventDefault()
-    const content = draft.trim()
-    if (!content || busy) return
-    const before: Line[] = [...lines, { from: 'customer', text: content }]
-    sending.current = true
-    setBusy(true)
-    setError('')
-    setDraft('')
-    setLines(before)
-    try {
-      conversationId.current ??= await startConversation(auth)
-      await sendMessage(auth, conversationId.current, content, (text) =>
-        setLines([...before, { from: 'agent', text }]),
-      )
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      sending.current = false
-      setBusy(false)
-    }
+  function openChat(id: string | null) {
+    setShowTraces(false)
+    void chat.open(id)
   }
 
-  return (
-    <main className="chat">
-      <section className="orders" aria-label="Your orders">
-        <h2>Your orders</h2>
-        <ul>
-          {orders.map((order) => (
-            <li key={order.number}>
-              <div className="row meta">
-                <span>#{order.number}</span>
-                <span>{dollars(order.items.reduce((sum, item) => sum + item.price_cents, 0))}</span>
-              </div>
-              <strong>{order.items.map((item) => item.name).join(', ')}</strong>
-              <span className="meta">
-                Bought {new Date(order.purchased_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="conversation" aria-label="Chat">
-        <div className="lines" aria-live="polite">
-          {lines.length === 0 && (
-            <p className="hint">Ask about a return, an exchange or where your order is.</p>
-          )}
-          {lines.map((line, index) => (
-            <p key={index} className={line.from}>
-              {line.text}
-            </p>
-          ))}
-          {busy && lines.at(-1)?.from === 'customer' && (
-            <div className="typing">
-              <span className="sr-only">Writing a reply</span>
-              <i />
-              <i />
-              <i />
-            </div>
-          )}
-          <div ref={end} />
-        </div>
-        {error && <p role="alert">{error}</p>}
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy || lines.length === 0}
-          onClick={() => {
-            conversationId.current = null
-            setLines([])
-          }}
-        >
-          New chat
-        </button>
-        <form onSubmit={send}>
-          <input
-            aria-label="Message"
-            placeholder="Write a message"
-            maxLength={4000}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <button disabled={busy || !draft.trim()}>Send</button>
-        </form>
-      </section>
-    </main>
+  /** Puts text in the message box for the customer to finish and send. */
+  function prefill(text: string) {
+    setDraft(text)
+    if (window.matchMedia('(max-width: 860px)').matches) setShowOrders(false)
+    // After the text is on the page, so the cursor lands behind it.
+    requestAnimationFrame(() => {
+      field.current?.focus()
+      field.current?.setSelectionRange(text.length, text.length)
+    })
+  }
+
+  async function send() {
+    const content = draft.trim()
+    setDraft('')
+    // Give the text back if it never arrived, so it can be sent again.
+    if (!(await chat.send(content))) setDraft((current) => current || content)
+  }
+
+  const composer = (
+    <>
+      {error && <p role="alert">{error}</p>}
+      <Composer
+        field={field}
+        draft={draft}
+        onDraft={setDraft}
+        onSend={send}
+        onOrders={() => setShowOrders((shown) => !shown)}
+        busy={chat.live !== undefined || chat.loading}
+        placeholder={empty ? 'How can we help you today?' : 'Reply…'}
+      />
+    </>
   )
+
+  return (
+    <Shell
+      user={user}
+      onSignOut={onSignOut}
+      title={showTraces ? 'Your requests' : (title ?? chat.live?.question ?? 'New chat')}
+      sidebar={(close) => (
+        <ChatList
+          chats={chat.chats}
+          activeId={showTraces ? null : chat.activeId}
+          unread={chat.unread}
+          onOpen={(id) => {
+            openChat(id)
+            close()
+            if (id === null) requestAnimationFrame(() => field.current?.focus())
+          }}
+          showingTraces={showTraces}
+          onTraces={() => {
+            setShowTraces(true)
+            close()
+          }}
+        />
+      )}
+      actions={
+        !showTraces && (
+          <button
+            className="ghost labelled"
+            aria-expanded={showOrders}
+            onClick={() => setShowOrders((shown) => !shown)}
+          >
+            <Icon name="box" />
+            Orders
+          </button>
+        )
+      }
+    >
+      {showTraces ? (
+        <Traces auth={auth} onOpenChat={openChat} />
+      ) : (
+        <div className="workspace">
+          <main className={empty ? 'chat empty-chat' : 'chat'}>
+            {empty ? (
+              <h2 className="greeting">
+                {greeting()}, {user.name.split(' ')[0]}
+              </h2>
+            ) : (
+              <Conversation
+                key={chat.activeId}
+                messages={chat.messages}
+                live={chat.live}
+                status={chat.status}
+              />
+            )}
+            <div className="column dock">
+              {composer}
+              {empty ? (
+                <Suggestions orders={orders ?? []} onPick={prefill} />
+              ) : (
+                <p className="note fine-print">
+                  Replies are written by AI and can be wrong. Check important details.
+                </p>
+              )}
+            </div>
+          </main>
+          {showOrders && (
+            <>
+              <button
+                className="backdrop"
+                aria-label="Close orders"
+                onClick={() => setShowOrders(false)}
+              />
+              <Orders orders={orders} onAsk={prefill} onClose={() => setShowOrders(false)} />
+            </>
+          )}
+        </div>
+      )}
+    </Shell>
+  )
+}
+
+function Suggestions({ orders, onPick }: { orders: Order[]; onPick: (text: string) => void }) {
+  const returnable = orders
+    .flatMap((order) => order.items.map((item) => ({ ...item, order: order.number })))
+    .find((item) => !item.return_status)
+  const choices: { icon: IconName; label: string; text: string }[] = [
+    {
+      icon: 'return',
+      label: 'Return an item',
+      text: returnable
+        ? `I want to return the ${returnable.name} from order #${returnable.order} because `
+        : 'I want to return ',
+    },
+    { icon: 'document', label: 'Return policy', text: 'How long do I have to return something?' },
+    {
+      icon: 'box',
+      label: 'Track an order',
+      text: orders[0] ? `Where is my order #${orders[0].number}?` : 'Where is my order?',
+    },
+    { icon: 'person', label: 'Talk to a person', text: 'I would like to talk to a person.' },
+  ]
+  return (
+    <div className="suggestions">
+      {choices.map(({ icon, label, text }) => (
+        <button key={label} className="outline" onClick={() => onPick(text)}>
+          <Icon name={icon} />
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function greeting(): string {
+  const hour = new Date().getHours()
+  if (hour >= 5 && hour < 12) return 'Good morning'
+  return hour >= 12 && hour < 18 ? 'Good afternoon' : 'Good evening'
 }

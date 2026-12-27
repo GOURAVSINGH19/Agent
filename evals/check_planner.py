@@ -29,7 +29,7 @@ CHATS = [
 ]
 
 
-async def main() -> None:
+async def main() -> tuple[int, int]:
     llm, correct = get_llm(), 0
     for texts, number, condition in CHATS:
         roles = ["user", "assistant"] * len(texts)
@@ -40,6 +40,7 @@ async def main() -> None:
         if not right:
             print(f"WRONG {texts[-1]!r}: expected {number!r} {condition}, got {found}")
     print(f"{correct} of {len(CHATS)} chats correct")
+    return correct, len(CHATS)
 
 
 if __name__ == "__main__":

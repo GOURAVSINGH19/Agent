@@ -6,7 +6,7 @@ from functools import cached_property
 import groq
 from pydantic import BaseModel, ValidationError
 
-from app.llm.client import ChatMessage, LLMError
+from app.llm.client import ChatMessage, LLMError, add_usage
 
 
 class GroqLLM:
@@ -34,6 +34,10 @@ class GroqLLM:
             )
             async with stream:
                 async for chunk in stream:
+                    # Groq sends the token count with the last chunk.
+                    if chunk.x_groq and chunk.x_groq.usage:
+                        used = chunk.x_groq.usage
+                        add_usage(chunk.model, used.prompt_tokens, used.completion_tokens)
                     if not chunk.choices:
                         continue
                     choice = chunk.choices[0]
@@ -63,6 +67,8 @@ class GroqLLM:
             )
         except groq.GroqError as error:
             raise LLMError(f"Model request failed: {type(error).__name__}") from error
+        if used := response.usage:
+            add_usage(response.model, used.prompt_tokens, used.completion_tokens)
         choice = response.choices[0]
         if choice.finish_reason != "stop" or not choice.message.content:
             raise LLMError(f"No usable output: {choice.finish_reason}")

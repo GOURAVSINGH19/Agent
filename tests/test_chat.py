@@ -5,9 +5,9 @@ from app.agents.return_planner import ReturnDetails
 from app.agents.router import RouteDecision
 from app.agents.support import ACKNOWLEDGEMENT, HANDOVER
 from app.api.chat import WAITING
-from app.db.models import Conversation, ConversationStatus, Message, Route, Sender
-from app.db.session import AdminSession
-from app.llm.client import LLMError, get_llm
+from app.db.models import Conversation, ConversationStatus, Message, ReplyTrace, Route, Sender
+from app.db.session import AdminSession, store_session
+from app.llm.client import LLMError, add_usage, get_llm
 from app.main import app
 from app.policy.embeddings import get_embedder
 from app.tools import payments
@@ -23,12 +23,14 @@ class FakeLLM:
         self, route=Route.QUESTION, texts=("You have ", "30 days."), error=None, details=None
     ):
         self.route, self.texts, self.error, self.details = route, texts, error, details
+        self.model = "fake-model"
         self.prompts = []  # every system prompt we were given
         self.messages = []  # the conversation from the last call
 
     async def parse(self, *, system, messages, schema):
         self.prompts.append(system)
         self.messages = messages
+        add_usage(self.model, 100, 5)
         return RouteDecision(route=self.route) if schema is RouteDecision else self.details
 
     async def stream_text(self, *, system, messages):
@@ -37,6 +39,7 @@ class FakeLLM:
             yield text
         if self.error:
             raise self.error
+        add_usage(self.model, 200, 20)
 
 
 @pytest.fixture
@@ -213,10 +216,42 @@ async def test_the_customer_is_told_what_the_manager_decided(
     latest = (await api.get("/conversations/latest", headers=maya)).json()
     assert latest["id"] == chat_id
     assert expected in latest["messages"][-1]["content"]
+    orders = (await api.get("/orders", headers=maya)).json()
+    [headphones] = next(o["items"] for o in orders if o["number"] == "1002")
+    assert headphones["return_status"] == ("refunded" if decision == "approved" else "rejected")
     # Nobody else can read the chat.
     url = f"/conversations/{chat_id}/messages"
     assert (await api.get(url, headers=maya)).json() == latest["messages"]
     assert (await api.get(url, headers=dana)).status_code == 404
+
+
+async def test_a_customer_sees_only_their_own_chats_newest_first(api, login, use_llm, chat):
+    use_llm(FakeLLM())
+    first, send_first = await chat(MAYA)
+    second, send_second = await chat(MAYA)
+    empty, _ = await chat(MAYA)
+    pine, send_pine = await chat(PINE_MAYA)
+    await send_first("How long do I have? " + "x" * 100)
+    await send_second("Are shoes included?")
+    await send_pine("Is the jacket waterproof?")
+
+    async def listed(user_id):
+        return (await api.get("/conversations", headers=await login(user_id))).json()
+
+    chats = await listed(MAYA)
+    assert [c["id"] for c in chats[:2]] == [second, first]
+    assert chats[0]["title"] == "Are shoes included?" and chats[0]["status"] == "active"
+    assert len(chats[1]["title"]) == 80
+    assert not {empty, pine} & {c["id"] for c in chats}
+    assert pine in {c["id"] for c in await listed(PINE_MAYA)}
+    assert not {first, second} & {c["id"] for c in await listed(DANA)}
+
+    # A new message moves an old chat to the top, and its title stays the same.
+    use_llm(FakeLLM(route=Route.HUMAN))
+    await send_first("Let me talk to a person")
+    top = (await listed(MAYA))[0]
+    assert (top["id"], top["status"]) == (first, "waiting_for_human")
+    assert top["title"].startswith("How long do I have?")
 
 
 async def test_a_failed_refund_goes_to_a_person(use_llm, chat, shop, monkeypatch):
@@ -228,3 +263,100 @@ async def test_a_failed_refund_goes_to_a_person(use_llm, chat, shop, monkeypatch
     use_llm(FakeLLM(route=Route.RETURN, details=details))
     _, send = await chat(MAYA)
     assert await send("Return order 1001, it is unworn") == ACKNOWLEDGEMENT + HANDOVER
+
+
+async def traces(chat_id):
+    async with AdminSession() as session:
+        found = await session.scalars(
+            select(ReplyTrace)
+            .where(ReplyTrace.conversation_id == chat_id)
+            .order_by(ReplyTrace.created_at)
+        )
+        return found.all()
+
+
+async def test_each_reply_leaves_a_trace(use_llm, chat, shop):
+    details = ReturnDetails(order_number="1001", condition="good", reason="too small")
+    llm = use_llm(FakeLLM(route=Route.RETURN, details=details))
+    chat_id, send = await chat(MAYA)
+    await send("Return order 1001, it is unworn")
+    llm.route = Route.QUESTION
+    await send("Thanks!")
+
+    first, second = await traces(chat_id)
+    assert (first.route, first.model, first.error) == (Route.RETURN, "fake-model", None)
+    # Router, planner and answer. The second reply starts counting again and has no planner.
+    assert (first.model_calls, first.input_tokens, first.output_tokens) == (3, 400, 30)
+    assert (second.model_calls, second.input_tokens, second.output_tokens) == (2, 300, 25)
+    assert 0 <= first.first_text_ms <= first.answer_ms <= first.total_ms
+
+    async with store_session(first.store_id + 1) as session:
+        of_this_chat = select(ReplyTrace).where(ReplyTrace.conversation_id == chat_id)
+        assert (await session.scalars(of_this_chat)).all() == []
+
+
+@pytest.mark.parametrize(
+    ("error", "saved_error"),
+    [
+        (LLMError("model is down"), "LLMError: model is down"),
+        (TypeError("maya@example.com"), "TypeError"),  # may hold customer data
+        (None, "The model gave an empty reply"),
+    ],
+)
+async def test_a_trace_says_what_broke(use_llm, chat, error, saved_error):
+    use_llm(FakeLLM(texts=(), error=error))
+    chat_id, send = await chat(MAYA)
+    await send("Where is my order?")
+    [trace] = await traces(chat_id)
+    assert trace.error == saved_error
+    assert trace.route is Route.QUESTION  # what the router chose, before it broke
+
+
+async def test_customers_see_only_their_own_traces(api, login, use_llm, chat, shop):
+    details = ReturnDetails(order_number="1002", condition="good", reason="not for me")
+    llm = use_llm(FakeLLM(route=Route.RETURN, details=details))
+    chat_id, send = await chat(MAYA)
+    await send("Return the headphones, they are unused")
+    llm.route, llm.error = Route.QUESTION, LLMError("secret detail")
+    await send("How long do I have?")
+
+    async def listed(user_id):
+        response = await api.get("/traces", headers=await login(user_id))
+        assert "secret detail" not in response.text
+        return [t for t in response.json() if t["conversation_id"] == chat_id]
+
+    question, returned = await listed(MAYA)
+    assert (question["question"], question["failed"]) == ("How long do I have?", True)
+    assert question["return_request"] is None
+    assert (returned["question"], returned["failed"], returned["route"]) == (
+        "Return the headphones, they are unused",
+        False,
+        "return",
+    )
+    assert returned["return_request"] == {
+        "item_name": "Headphones",
+        "refund_cents": 12000,
+        "status": "pending_approval",
+    }
+    assert await listed(DANA) == [] and await listed(PINE_MAYA) == []
+    assert (await api.get("/traces")).status_code == 401
+
+
+async def test_asking_for_a_person_is_not_an_error(use_llm, chat):
+    use_llm(FakeLLM(route=Route.HUMAN))
+    chat_id, send = await chat(MAYA)
+    await send("Let me talk to a person")
+    await send("Hello?")  # not answered by the agent, so it has no trace
+    [trace] = await traces(chat_id)
+    assert (trace.route, trace.error, trace.model_calls) == (Route.HUMAN, None, 1)
+
+
+async def test_a_lost_trace_does_not_lose_the_reply(use_llm, chat, monkeypatch):
+    # Too long for its column, so the database refuses the trace.
+    llm = use_llm(FakeLLM())
+    monkeypatch.setattr(llm, "model", "x" * 101)
+    chat_id, send = await chat(MAYA)
+    assert await send("How long do I have?") == ACKNOWLEDGEMENT + "You have 30 days."
+    _, messages = await saved(chat_id)
+    assert messages[-1] == (Sender.AGENT, "You have 30 days.")
+    assert await traces(chat_id) == []

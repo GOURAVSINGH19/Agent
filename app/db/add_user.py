@@ -1,8 +1,4 @@
-"""Give someone an account at a store. They sign in through Clerk with the same email.
-
-Run: uv run python -m app.db.add_user --store harbor --email you@example.com \
-         --name You --role manager
-"""
+"""Give someone an account at a store. They sign in through Clerk with the same email.cls"""
 
 import argparse
 import asyncio

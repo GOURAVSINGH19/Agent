@@ -133,5 +133,57 @@ ORDERS = [
 ]
 
 
+# Harbor orders without a customer, so you can try the chat with your own account.
+# app.db.add_demo_orders gives them to someone. The seed does not load them.
+DEMO_ORDERS = [
+    {
+        "id": 101,
+        "store_id": 1,
+        "number": "1101",
+        "days_ago": 4,
+        "tracking": "TRK1101",
+        "shipping": "delivered",
+        "item": {
+            "id": 101,
+            "name": "Canvas tote bag",
+            "category": "accessories",
+            "price_cents": 3200,
+        },
+    },
+    {
+        "id": 102,
+        "store_id": 1,
+        "number": "1102",
+        "days_ago": 9,
+        "tracking": "TRK1102",
+        "shipping": "delivered",
+        "item": {
+            "id": 102,
+            "name": "Bluetooth speaker",
+            "category": "electronics",
+            "price_cents": 8900,
+        },
+    },
+    {
+        "id": 103,
+        "store_id": 1,
+        "number": "1103",
+        "days_ago": 50,
+        "tracking": "TRK1103",
+        "shipping": "delivered",
+        "item": {"id": 103, "name": "Table clock", "category": "home", "price_cents": 2400},
+    },
+    {
+        "id": 104,
+        "store_id": 1,
+        "number": "1104",
+        "days_ago": 1,
+        "tracking": "TRK1104",
+        "shipping": "in_transit",
+        "item": {"id": 104, "name": "Wool scarf", "category": "apparel", "price_cents": 2600},
+    },
+]
+
+
 def purchased_at(order: dict) -> datetime:
     return datetime.now(UTC) - timedelta(days=order["days_ago"])

@@ -5,10 +5,13 @@ export type User = {
   store_name: string
 }
 
+export type ReturnStatus = 'pending_approval' | 'approved' | 'refunded' | 'rejected'
+
 export type Order = {
   number: string
   purchased_at: string
-  items: { id: number; name: string; price_cents: number }[]
+  tracking_number: string | null
+  items: { id: number; name: string; price_cents: number; return_status: ReturnStatus | null }[]
 }
 
 export type Approval = {
@@ -17,6 +20,7 @@ export type Approval = {
   item_name: string
   refund_cents: number
   reason: string
+  created_at: string
 }
 
 const BASE = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000'
@@ -76,7 +80,17 @@ export async function sendMessage(
   }
 }
 
-export type SavedMessage = { sender: 'customer' | 'agent'; content: string }
+export type SavedMessage = { sender: 'customer' | 'agent' | 'human'; content: string }
+
+export type ChatSummary = {
+  id: string
+  title: string
+  status: 'active' | 'waiting_for_human' | 'closed'
+  updated_at: string
+}
+
+export const listChats = async (auth: Auth): Promise<ChatSummary[]> =>
+  (await request('/conversations', auth)).json()
 
 export const latestConversation = async (
   auth: Auth,
@@ -85,6 +99,26 @@ export const latestConversation = async (
 
 export const listMessages = async (auth: Auth, id: string): Promise<SavedMessage[]> =>
   (await request(`/conversations/${id}/messages`, auth)).json()
+
+/** How one message was handled. */
+export type Trace = {
+  id: string
+  conversation_id: string
+  question: string
+  finished_at: string
+  route: 'return' | 'exchange' | 'order_status' | 'question' | 'human' | null
+  failed: boolean
+  model: string | null
+  model_calls: number
+  input_tokens: number
+  output_tokens: number
+  answer_ms: number | null
+  total_ms: number
+  return_request: { item_name: string; refund_cents: number; status: ReturnStatus } | null
+}
+
+export const listTraces = async (auth: Auth): Promise<Trace[]> =>
+  (await request('/traces', auth)).json()
 
 export const listApprovals = async (auth: Auth): Promise<Approval[]> =>
   (await request('/approvals', auth)).json()
@@ -95,6 +129,25 @@ export const decideApproval = async (
   decision: 'approved' | 'rejected',
 ): Promise<void> => {
   await request(`/approvals/${id}/decision`, auth, { decision })
+}
+
+/** A chat that the agent handed to a person. */
+export type WaitingChat = {
+  id: string
+  customer_name: string
+  preview: string
+  needs_reply: boolean
+  updated_at: string
+}
+
+export const listWaitingChats = async (auth: Auth): Promise<WaitingChat[]> =>
+  (await request('/waiting-chats', auth)).json()
+
+export const listWaitingMessages = async (auth: Auth, id: string): Promise<SavedMessage[]> =>
+  (await request(`/waiting-chats/${id}/messages`, auth)).json()
+
+export const replyToChat = async (auth: Auth, id: string, content: string): Promise<void> => {
+  await request(`/waiting-chats/${id}/messages`, auth, { content })
 }
 
 export const dollars = (cents: number) =>

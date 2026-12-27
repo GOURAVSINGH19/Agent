@@ -161,6 +161,10 @@ class OrderItem(Base):
     )
     order: Mapped[Order] = relationship(back_populates="items", lazy="joined")
 
+    @property
+    def return_status(self) -> ReturnStatus | None:
+        return self.return_request.status if self.return_request else None
+
 
 class Conversation(Base):
     __tablename__ = "conversations"
@@ -244,3 +248,29 @@ class PolicyChunk(Base):
     heading: Mapped[str] = mapped_column(String(200))
     content: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+
+
+class ReplyTrace(Base):
+    """How one reply was made. It holds no chat text."""
+
+    __tablename__ = "reply_traces"
+    __table_args__ = (_same_store("conversation_id", "conversations"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    store_id: Mapped[int]
+    conversation_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+    # The router's choice, or empty if the router failed.
+    route: Mapped[Route | None] = mapped_column(_enum(Route))
+    # Empty if no model call was answered.
+    model: Mapped[str | None] = mapped_column(String(100))
+    model_calls: Mapped[int]
+    input_tokens: Mapped[int]
+    output_tokens: Mapped[int]
+    # Times since the request came in. The first text is the fixed acknowledgement, and
+    # the answer is what follows it.
+    first_text_ms: Mapped[int | None]
+    answer_ms: Mapped[int | None]
+    total_ms: Mapped[int]
+    # Why the chat went to a person, if something broke.
+    error: Mapped[str | None] = mapped_column(Text)

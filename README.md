@@ -8,19 +8,18 @@ The [high-level design](docs/HLD.md) explains how the parts fit together and whi
 
 ## Run it
 
-You need [uv](https://docs.astral.sh/uv/), Node 22 or later, and Docker Desktop running.
+You need [uv](https://docs.astral.sh/uv/), Node 22 or later, and a [Neon](https://neon.tech) database. The app has no local database: put `DATABASE_URL` and `DATABASE_ADMIN_URL` in `.env` as described in [docs/DEPLOY.md](docs/DEPLOY.md#1-neon). Docker is only needed for the tests.
 
 On Windows, keep the project in a short path such as `C:\dev\support-agent`. In a very long path, Python and TypeScript cannot load some of their files.
 
 First time only:
 
 ```
-docker compose up -d --wait
 uv sync
-uv run alembic upgrade head
-uv run python -m app.db.roles
-uv run python -m app.db.seed
-uv run python -m app.policy.index
+uv run --env-file .env alembic upgrade head
+uv run --env-file .env python -m app.db.roles
+uv run --env-file .env python -m app.db.seed
+uv run --env-file .env python -m app.policy.index
 npm --prefix web install
 ```
 
@@ -28,7 +27,9 @@ Sign-in uses [Clerk](https://clerk.com). Create a free development application w
 
 - put `CLERK_ISSUER` (its Frontend API URL) and `CLERK_SECRET_KEY` in `.env`
 - put `VITE_CLERK_PUBLISHABLE_KEY` in `web/.env.local`
-- give yourself an account: `uv run python -m app.db.add_user --store harbor --email you@example.com --name You --role manager`
+- give yourself an account: `uv run --env-file .env python -m app.db.add_user --store harbor --email you@example.com --name You --role manager`
+
+To try returns with your own account, make it a customer (`--role customer`) and give it four test orders, 1101 to 1104: `uv run --env-file .env python -m app.db.add_demo_orders --email you@example.com`
 
 Then run each of these in its own terminal:
 
@@ -47,31 +48,63 @@ Run the seed command again whenever you want the purchase dates refreshed: they 
 ## Checks
 
 ```
+docker compose up -d --wait
 uv run pytest
 uv run ruff check .
 npm --prefix web run build
 ```
 
-Tests need the database running. They use a separate database, `support_test`, and need no API keys.
+Tests never touch Neon. They delete and rebuild their own database, `support_test`, on the local Docker server, and need no API keys.
 They stand in for Clerk, so they need no Clerk account either.
+
+Before a release, score the real model and the policy search:
+
+```
+uv run --env-file .env python -m evals.check_all
+```
+
+It fails (exit code 1) if the routes, planner, search or outcomes score is below 95%, or if any test conversation pays out when it should not. It needs the configured provider's API key and the database. Each run makes about 60 model requests, so it can use a noticeable part of a free-tier quota. If a limit stops a check, it says `could not run`. It does not test every refund rule or store separation; `pytest` does.
+
+To check only how the conversations end, such as refunded or declined (about 33 requests):
+
+```
+uv run --env-file .env python -m evals.check_outcomes
+```
+
+It always uses its own database on the local Docker server and the mock store, whatever `.env` says. The two exchange conversations are skipped until exchanges are built, and the wording of replies is not checked.
+
+## Traces
+
+Every reply by the agent adds one row to `reply_traces`: the route, the model, its tokens, three times in milliseconds and what broke, if anything. It holds no chat text. To see the latest 20:
+
+```
+uv run --env-file .env python -m app.db.traces
+```
+
+`first_text_ms` is the fixed acknowledgement, and `answer_ms` is the start of the real answer. A reply has no trace if the customer closes the page before it ends.
 
 ## Settings
 
-Everything has a default that works locally. The app reads environment variables only and never opens a `.env` file itself. To keep yours in one, add `--env-file .env` after `uv run`.
+The app reads environment variables only and never opens a `.env` file itself. To keep yours in one, add `--env-file .env` after `uv run`.
 
 | Variable | Needed for | Default |
 |---|---|---|
-| `GROQ_API_KEY` | Every model call (router, planner, Q&A) | none |
-| `LLM_MODEL` | Changing the model | `openai/gpt-oss-120b` |
+| `LLM_PROVIDER` | Model provider: `gemini` or `groq` | `gemini` |
+| `GEMINI_API_KEY` | Every model call when `LLM_PROVIDER=gemini` | none |
+| `GROQ_API_KEY` | Every model call when `LLM_PROVIDER=groq` | none |
+| `GEMINI_MODEL` | Changing the Gemini model | `gemini-helium` |
+| `LLM_MODEL` | Changing the Groq model | `openai/gpt-oss-120b` |
 | `PAYMENTS` | `stripe` sends refunds to Stripe instead of the mock store. Required when `APP_ENV=prod` | `mock` |
 | `STRIPE_SECRET_KEY` | `PAYMENTS=stripe`, test keys only; live keys are refused | none |
-| `DATABASE_URL` | Another database, as the `support_app` role | the Docker one, port 5434 |
-| `DATABASE_ADMIN_URL` | Migrations and admin commands, as the table owner | the Docker one |
+| `DATABASE_URL` | Everything: the Neon database, as the `support_app` role | none |
+| `DATABASE_ADMIN_URL` | Migrations and admin commands, as the table owner | none |
 | `CLERK_ISSUER` | Sign-in | none |
 | `CLERK_SECRET_KEY` | A person's first sign-in | none |
 | `MOCK_STORE_URL` | Another store API | `http://127.0.0.1:8001` |
 | `WEB_ORIGIN` | Another frontend address | `http://localhost:5173` |
 | `APP_ENV` | `prod` requires the sign-in, database and Stripe settings, and turns off seeding | `dev` |
+
+The Gemini free tier may use prompts and responses to improve Google products. Do not send real customer or order data with a free-tier key; use anonymized test data or a paid tier.
 
 ## Where things are
 
@@ -81,12 +114,12 @@ Everything has a default that works locally. The app reads environment variables
 | `app/agents/` | Router, Q&A and return planner. Each file says what to build |
 | `app/tools/` | Store, shipping and Stripe calls |
 | `app/policy/` | `rules.py` makes the decisions, `stores/` holds each store's policy text to search |
-| `app/llm/` | `client.py` is the model interface, `groq.py` is the one in use, `claude.py` the alternative |
+| `app/llm/` | `client.py` selects the provider, `gemini.py` is the default, `groq.py` is an alternative |
 | `app/db/` | Tables, session and seed |
 | `mock_store/` | Fake Shopify and 3PL API, with the test stores, customers and orders |
-| `evals/` | 20 test conversations, and checks for the router, search and planner |
+| `evals/` | 20 test conversations, and checks for the router, search, planner and outcomes. `check_all.py` runs all four |
 | `docs/` | High-level design, and a guide chapter for each finished step |
-| `web/` | Customer chat and manager approval screen |
+| `web/` | Customer chat with its history and orders, and the manager screens for refunds and waiting chats |
 
 ## Build order
 
@@ -95,7 +128,7 @@ Everything has a default that works locally. The app reads environment variables
 - [x] 3. Policy search: `app/policy/retrieval.py`
 - [x] 4. Return flow: `app/agents/return_planner.py`, `app/tools/returns.py`
 - [x] 5. Human approval: a manager's yes pays the refund and tells the customer in their chat. Tests in `tests/test_approvals.py`. The guide chapter is still to write
-- [ ] 6. Evals and tracing: a runner that scores `evals/cases.json`, and a trace record for each reply
+- [x] 6. Evals and tracing: `evals/check_outcomes.py` scores `evals/cases.json`, and each reply leaves a trace
 - [ ] 7. Deploy: Clerk sign-in and row-level security are done. Hosting is described in [docs/DEPLOY.md](docs/DEPLOY.md) and not yet tried
 - [ ] 8. Order tracking, then exchanges
 

@@ -149,3 +149,9 @@ def test_a_neon_connection_string_is_accepted():
     assert settings.database_url == (
         "postgresql+asyncpg://support_app:p%40ss@ep-x-pooler.neon.tech/db?ssl=require"
     )
+
+
+def test_there_is_no_default_database(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL")
+    with pytest.raises(ValueError, match="database_url"):
+        Settings()

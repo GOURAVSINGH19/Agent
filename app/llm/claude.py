@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 import anthropic
 from pydantic import BaseModel, ValidationError
 
-from app.llm.client import ChatMessage, LLMError
+from app.llm.client import ChatMessage, LLMError, add_usage
 
 
 class ClaudeLLM:
@@ -32,6 +32,7 @@ class ClaudeLLM:
                 final = await stream.get_final_message()
         except anthropic.APIError as error:
             raise LLMError(f"Model request failed: {type(error).__name__}") from error
+        add_usage(final.model, final.usage.input_tokens, final.usage.output_tokens)
         if final.stop_reason != "end_turn":
             raise LLMError(f"Model stopped early: {final.stop_reason}")
 
@@ -46,6 +47,7 @@ class ClaudeLLM:
             raise LLMError(f"Model request failed: {type(error).__name__}") from error
         except ValidationError as error:
             raise LLMError("Model output did not match the schema") from error
+        add_usage(response.model, response.usage.input_tokens, response.usage.output_tokens)
         if response.stop_reason != "end_turn" or response.parsed_output is None:
             raise LLMError(f"No usable output: {response.stop_reason}")
         return response.parsed_output

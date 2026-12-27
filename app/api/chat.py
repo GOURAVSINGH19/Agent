@@ -1,28 +1,51 @@
+import logging
 import uuid
 from collections.abc import AsyncIterator
+from datetime import datetime
+from time import perf_counter
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.support import Turn, answer
+from app.agents.support import ACKNOWLEDGEMENT, Turn, answer
 from app.api.auth import CurrentUser, Session
 from app.api.orders import all_owned_orders
-from app.db.models import Conversation, ConversationStatus, Message, Order, Route, Sender, User
+from app.db.models import (
+    Conversation,
+    ConversationStatus,
+    Message,
+    Order,
+    ReplyTrace,
+    Route,
+    Sender,
+    User,
+)
 from app.db.session import store_session
-from app.llm.client import LLM, ChatMessage, get_llm
+from app.llm.client import LLM, ChatMessage, get_llm, track_usage
 from app.policy.embeddings import Embedder, get_embedder
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/conversations", tags=["chat"])
 
 WAITING = "Your message was added to the chat. A person on our team will reply here."
+LIST_LIMIT = 50
+TITLE_LENGTH = 80
 
 
 class ConversationOut(BaseModel):
     id: uuid.UUID
+
+
+class ConversationSummary(BaseModel):
+    id: uuid.UUID
+    title: str
+    status: ConversationStatus
+    updated_at: datetime
 
 
 class MessageOut(BaseModel):
@@ -47,6 +70,36 @@ async def start_conversation(user: CurrentUser, session: Session) -> Conversatio
     return ConversationOut(id=conversation.id)
 
 
+@router.get("")
+async def list_conversations(user: CurrentUser, session: Session) -> list[ConversationSummary]:
+    """This customer's chats, the most recently used first. A chat's title is its first message."""
+    ends = (
+        select(
+            Message.conversation_id,
+            func.min(Message.id).label("first_id"),
+            func.max(Message.id).label("last_id"),
+            func.max(Message.created_at).label("updated_at"),
+        )
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(Conversation.store_id == user.store_id, Conversation.user_id == user.id)
+        .group_by(Message.conversation_id)
+        .subquery()
+    )
+    rows = await session.execute(
+        select(
+            Conversation.id,
+            func.left(Message.content, TITLE_LENGTH).label("title"),
+            Conversation.status,
+            ends.c.updated_at,
+        )
+        .join(ends, ends.c.conversation_id == Conversation.id)
+        .join(Message, Message.id == ends.c.first_id)
+        .order_by(ends.c.last_id.desc())
+        .limit(LIST_LIMIT)
+    )
+    return [ConversationSummary.model_validate(row, from_attributes=True) for row in rows]
+
+
 @router.get("/latest")
 async def latest_conversation(
     user: CurrentUser, session: Session
@@ -61,7 +114,7 @@ async def latest_conversation(
     if conversation_id is None:
         return None
     return ConversationWithMessages(
-        id=conversation_id, messages=await _messages(session, conversation_id)
+        id=conversation_id, messages=await load_messages(session, conversation_id)
     )
 
 
@@ -69,14 +122,14 @@ async def latest_conversation(
 async def list_messages(
     conversation_id: uuid.UUID, user: CurrentUser, session: Session
 ) -> list[MessageOut]:
-    """The page asks for this every few seconds, to see messages that arrive later."""
+    """The page asks for this now and then, to see messages that arrive later."""
     conversation = await session.get(Conversation, conversation_id)
     if conversation is None or conversation.user_id != user.id:
         raise HTTPException(404, "Conversation not found")
-    return await _messages(session, conversation.id)
+    return await load_messages(session, conversation.id)
 
 
-async def _messages(session: AsyncSession, conversation_id: uuid.UUID) -> list[MessageOut]:
+async def load_messages(session: AsyncSession, conversation_id: uuid.UUID) -> list[MessageOut]:
     rows = await session.scalars(
         select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
     )
@@ -93,11 +146,12 @@ async def send_message(
     embedder: Annotated[Embedder, Depends(get_embedder)],
 ) -> Response:
     """Save the customer's message and stream the reply back as plain text."""
+    started = perf_counter()
     conversation = await session.get(Conversation, conversation_id)
     if conversation is None or conversation.user_id != user.id:
         raise HTTPException(404, "Conversation not found")
 
-    session.add(_message(conversation, Sender.CUSTOMER, body.content))
+    session.add(new_message(conversation, Sender.CUSTOMER, body.content))
     await session.commit()
 
     if conversation.status is not ConversationStatus.ACTIVE:
@@ -108,11 +162,11 @@ async def send_message(
     # Give the database connection back now. The model can take seconds to answer, and
     # a busy store would otherwise run out of connections.
     await session.close()
-    reply = _stream_and_save(llm, embedder, conversation, user, orders, history)
+    reply = _stream_and_save(llm, embedder, conversation, user, orders, history, started)
     return StreamingResponse(reply, media_type="text/plain")
 
 
-def _message(conversation: Conversation, sender: Sender, content: str) -> Message:
+def new_message(conversation: Conversation, sender: Sender, content: str) -> Message:
     return Message(
         store_id=conversation.store_id,
         conversation_id=conversation.id,
@@ -138,17 +192,49 @@ async def _stream_and_save(
     user: User,
     orders: list[Order],
     history: list[ChatMessage],
+    started: float,
 ) -> AsyncIterator[str]:
-    turn = Turn()
+    turn, usage = Turn(), track_usage()
+    first_text_ms = answer_ms = None
     async for text in answer(llm, embedder, turn, conversation.id, user, orders, history):
+        if first_text_ms is None:
+            first_text_ms = _ms_since(started)
+        if answer_ms is None and text != ACKNOWLEDGEMENT:
+            answer_ms = _ms_since(started)
         yield text
+    total_ms = _ms_since(started)
 
     changes: dict = {"route": turn.route}
     if turn.route is Route.HUMAN:
         changes["status"] = ConversationStatus.WAITING_FOR_HUMAN
     async with store_session(conversation.store_id) as session:
-        session.add(_message(conversation, Sender.AGENT, turn.reply.strip()))
+        session.add(new_message(conversation, Sender.AGENT, turn.reply.strip()))
         await session.execute(
             update(Conversation).where(Conversation.id == conversation.id).values(**changes)
         )
         await session.commit()
+
+    trace = ReplyTrace(
+        store_id=conversation.store_id,
+        conversation_id=conversation.id,
+        route=turn.chosen_route,
+        model=usage.model,
+        model_calls=usage.calls,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        first_text_ms=first_text_ms,
+        answer_ms=answer_ms,
+        total_ms=total_ms,
+        error=turn.error,
+    )
+    try:
+        async with store_session(conversation.store_id) as session:
+            session.add(trace)
+            await session.commit()
+    except Exception:
+        # The customer already has the reply, so a lost trace must not break the chat.
+        logger.exception("Could not save the trace of a reply")
+
+
+def _ms_since(started: float) -> int:
+    return round((perf_counter() - started) * 1000)

@@ -1,8 +1,8 @@
 import { useAuth, useClerk, SignIn } from '@clerk/react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errorText, me, type Auth, type User } from './api'
-import { Approvals } from './Approvals'
 import { Chat } from './Chat'
+import { Manager } from './Manager'
 
 /** Each store links to the app as ?store=its-slug. Kept for the trip through Clerk. */
 function chosenStore(): string {
@@ -58,27 +58,14 @@ function Account({ store }: { store: string }) {
     )
   }
   if (!user) return <Notice>Loading…</Notice>
-  return (
-    <>
-      <header>
-        <strong className="brand">{user.store_name} support</strong>
-        <div className="account">
-          <span>{user.name}</span>
-          <span className="role">{user.role}</span>
-          <button className="secondary" onClick={() => signOut()}>
-            Sign out
-          </button>
-        </div>
-      </header>
-      {user.role === 'manager' ? <Approvals auth={auth} /> : <Chat auth={auth} />}
-    </>
-  )
+  const Page = user.role === 'manager' ? Manager : Chat
+  return <Page auth={auth} user={user} onSignOut={() => void signOut()} />
 }
 
 function Notice({ children }: { children: ReactNode }) {
   return (
     <main className="sign-in">
-      <p className="empty">{children}</p>
+      <div className="empty">{children}</div>
     </main>
   )
 }

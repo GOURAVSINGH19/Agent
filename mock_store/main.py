@@ -10,13 +10,13 @@ from typing import Literal
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
-from mock_store.data import ORDERS, STORES, purchased_at
+from mock_store.data import DEMO_ORDERS, ORDERS, STORES, purchased_at
 
 app = FastAPI(title="Mock store and shipping API")
 
 _slugs = {s["id"]: s["slug"] for s in STORES}
-_orders = {(_slugs[o["store_id"]], o["number"]): o for o in ORDERS}
-_by_tracking = {(_slugs[o["store_id"]], o["tracking"]): o for o in ORDERS}
+_orders = {(_slugs[o["store_id"]], o["number"]): o for o in [*ORDERS, *DEMO_ORDERS]}
+_by_tracking = {(_slugs[o["store_id"]], o["tracking"]): o for o in [*ORDERS, *DEMO_ORDERS]}
 _authorizations: dict[tuple[str, str], dict] = {}
 refunds: dict[tuple[str, str], dict] = {}
 _numbers = count(1)
