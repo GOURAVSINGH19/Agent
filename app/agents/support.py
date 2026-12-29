@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from app.agents import qa
+from app.agents.reply_check import check_reply
 from app.agents.return_planner import plan_return
 from app.agents.router import choose_route
 from app.api.orders import all_owned_orders
@@ -14,7 +15,8 @@ from app.db.models import Order, Route, User
 from app.db.session import store_session
 from app.llm.client import LLM, ChatMessage, LLMError
 from app.policy.embeddings import Embedder
-from app.policy.retrieval import search_policy, search_text
+from app.policy.reranker import MIN_SCORE, Reranker
+from app.policy.retrieval import find_policy, search_text
 from app.tools.returns import submit_return
 
 logger = logging.getLogger(__name__)
@@ -22,6 +24,10 @@ logger = logging.getLogger(__name__)
 ACKNOWLEDGEMENT = "Let me check that for you.\n\n"
 NOTHING_DONE = "Nothing was done for this message."
 HANDOVER = "I'm passing this chat to a person on our team. They will reply here."
+NOT_IN_POLICY = (
+    "I'm not sure our policy covers that, so I'm passing this chat to a person on our team. "
+    "They will reply here."
+)
 
 
 @dataclass
@@ -33,6 +39,17 @@ class Turn:
     # The router's own choice. `route` changes to HUMAN when something breaks.
     chosen_route: Route | None = None
     error: str | None = None
+    # A question that the policy does not seem to answer, so a person takes it.
+    not_in_policy: bool = False
+
+
+def policy_answers(route: Route, top_score: float | None) -> bool:
+    """False for a policy question whose best passage scores too low to trust.
+
+    Only questions are judged: a return or an order answer rests on the order and the
+    rules, not on the policy text, so a weak passage does not make it wrong.
+    """
+    return route is not Route.QUESTION or top_score is None or top_score >= MIN_SCORE
 
 
 def describe_error(error: Exception) -> str:
@@ -49,6 +66,7 @@ async def answer(
     user: User,
     orders: list[Order],
     history: list[ChatMessage],
+    reranker: Reranker | None = None,
 ) -> AsyncIterator[str]:
     yield ACKNOWLEDGEMENT
     try:
@@ -61,11 +79,25 @@ async def answer(
                 # Load the orders again, because the return may have changed them.
                 async with store_session(user.store_id) as session:
                     orders = await all_owned_orders(session, user)
-            passages = await search_policy(embedder, user.store_id, search_text(history))
-            prompt = qa.build_prompt(user.store.name, passages, orders, result, now)
-            async for text in qa.reply(llm, prompt, history):
-                turn.reply += text
-                yield text
+            found = await find_policy(
+                embedder, user.store_id, search_text(history), reranker=reranker
+            )
+            if policy_answers(turn.route, found.top_score):
+                prompt = qa.build_prompt(user.store.name, found.passages, orders, result, now)
+                # The whole reply is checked before the customer sees any of it. It is one
+                # to three sentences, and the acknowledgement already went out, so waiting
+                # for it costs little.
+                reply = "".join([text async for text in qa.reply(llm, prompt, history)])
+                turn.error = check_reply(reply, turn.route, result, orders)
+                if turn.error:
+                    turn.route = Route.HUMAN
+                else:
+                    turn.reply = reply
+                    if reply:
+                        yield reply
+            else:
+                # Not an error: `chosen_route` stays QUESTION, so traces still show these.
+                turn.route, turn.not_in_policy = Route.HUMAN, True
         if turn.route is not Route.HUMAN and not turn.reply.strip():
             turn.error = "The model gave an empty reply"
     except Exception as error:
@@ -76,6 +108,7 @@ async def answer(
 
     if turn.route is Route.HUMAN or not turn.reply.strip():
         turn.route = Route.HUMAN
-        text = f"\n\n{HANDOVER}" if turn.reply else HANDOVER
+        handover = NOT_IN_POLICY if turn.not_in_policy else HANDOVER
+        text = f"\n\n{handover}" if turn.reply else handover
         turn.reply += text
         yield text

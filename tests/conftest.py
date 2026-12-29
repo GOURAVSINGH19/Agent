@@ -23,13 +23,15 @@ from app.db.models import Approval, ReturnRequest, User  # noqa: E402
 from app.db.roles import set_password  # noqa: E402
 from app.db.seed import seed  # noqa: E402
 from app.db.session import AdminSession  # noqa: E402
+from app.llm.client import get_llm  # noqa: E402
 from app.main import app  # noqa: E402
 from app.policy.embeddings import get_embedder  # noqa: E402
 from app.policy.index import index_policies  # noqa: E402
+from app.policy.reranker import get_reranker  # noqa: E402
 from app.tools import store  # noqa: E402
 from mock_store import main as mock_store  # noqa: E402
 from tests import clerk_fake  # noqa: E402
-from tests.fakes import FakeEmbedder  # noqa: E402
+from tests.fakes import FakeEmbedder, FakeReranker, NoLLM  # noqa: E402
 
 
 async def _recreate_database() -> None:
@@ -67,6 +69,8 @@ async def unlinked(database):
 @pytest.fixture
 async def api(database, unlinked):
     app.dependency_overrides[get_embedder] = FakeEmbedder
+    app.dependency_overrides[get_reranker] = FakeReranker
+    app.dependency_overrides[get_llm] = NoLLM
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield client

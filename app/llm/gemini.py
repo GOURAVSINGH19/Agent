@@ -10,7 +10,6 @@ from pydantic import BaseModel, ValidationError
 
 from app.llm.client import ChatMessage, LLMError, add_usage
 
-
 RETRIES = types.HttpRetryOptions(attempts=3, initial_delay=0.5, max_delay=4)
 
 

@@ -158,11 +158,11 @@ async def test_a_busy_gemini_is_asked_again():
     assert len(requests) == 3
 
 
-async def test_a_gemini_that_stays_busy_is_given_up_after_10_tries():
+async def test_a_gemini_that_stays_busy_is_given_up_after_3_tries():
     gemini, requests = busy_gemini(failures=99)
     with pytest.raises(LLMError, match="ServerError 503"):
         await gemini.parse(**ASK, schema=RouteDecision)
-    assert len(requests) == 10
+    assert len(requests) == RETRIES.attempts == 3
 
 
 def test_our_gemini_client_retries():

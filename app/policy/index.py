@@ -1,24 +1,13 @@
 """Splits each store's policy into passages and saves them with their embeddings."""
 
 import asyncio
-from pathlib import Path
 
 from sqlalchemy import delete, select
 
 from app.db.models import PolicyChunk, Store
 from app.db.session import AdminSession, admin_engine
 from app.policy.embeddings import Embedder, get_embedder
-
-POLICY_FOLDER = Path(__file__).with_name("stores")
-
-
-def split_policy(text: str) -> list[tuple[str, str]]:
-    """Return a (heading, content) pair for each `## ` part of a policy file."""
-    parts = []
-    for part in ("\n" + text).split("\n## ")[1:]:
-        heading, _, content = part.partition("\n")
-        parts.append((heading.strip(), content.strip()))
-    return parts
+from app.policy.files import POLICY_FOLDER, split_policy
 
 
 async def index_policies(embedder: Embedder) -> int:

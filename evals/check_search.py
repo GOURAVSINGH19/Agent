@@ -1,64 +1,73 @@
-"""Asks the policy search real questions and prints where the right passage was found.
-
-This uses the free local model, so it costs nothing.
-Run: uv run python -m evals.check_search
-"""
-
 import asyncio
+import statistics
+from time import perf_counter
 
 from sqlalchemy import select
 
 from app.db.models import Store
 from app.db.session import AdminSession, admin_engine, engine
 from app.policy.embeddings import get_embedder
-from app.policy.retrieval import PASSAGES, search_policy
+from app.policy.reranker import get_reranker
+from app.policy.retrieval import PASSAGES, Search, search_policy
+from evals.search_questions import questions_for
 
-# Few enough to fit in the database connection pool.
-AT_ONCE = 4
-
-QUESTIONS = [
-    ("How long do I have to send something back?", "Returns"),
-    ("I wore it once, will you still take it?", "Returns"),
-    ("What counts as good condition?", "Returns"),
-    ("When do I get my money?", "Refunds"),
-    ("Will the money go to my card?", "Refunds"),
-    ("Why does a manager need to check my refund?", "Refunds"),
-    ("Can I get store credit instead of cash?", "Refunds"),
-    ("Can I swap this for a bigger size?", "Exchanges"),
-    ("I opened the coffee and don't like the taste", "Exchanges"),
-    ("Where is my package?", "Order tracking"),
-    ("Has my parcel shipped yet?", "Order tracking"),
-    ("Can I talk to a human?", "Talking to a person"),
-]
+# One question at a time, so that each search's time is its own and not a queue's.
+AT_ONCE = 1
+RERANKED = "reranked"
 
 
 async def main() -> tuple[int, int]:
-    first = found = 0
     async with AdminSession() as session:
         stores = (await session.scalars(select(Store).order_by(Store.id))).all()
-    asked = [(store, question, expected) for store in stores for question, expected in QUESTIONS]
+    asked = [
+        (store, question, right)
+        for store in stores
+        for question, right in questions_for(store.slug)
+    ]
     embedder = get_embedder()
     await embedder.embed(["warm up"])  # loads the model once, before several questions need it
 
     limit = asyncio.Semaphore(AT_ONCE)
 
-    async def ask(store: Store, question: str) -> list[str]:
-        async with limit:
-            passages = await search_policy(embedder, store.id, question)
-        return [passage.heading for passage in passages]
+    reranker = get_reranker()
+    await reranker.score("warm up", ["warm up"])
+    # The three searches, and hybrid search re-ordered by the reranker, which the chat uses.
+    ways = {**{search: (search, None) for search in Search}, RERANKED: (Search.HYBRID, reranker)}
 
-    answers = await asyncio.gather(*(ask(store, question) for store, question, _ in asked))
-    for (store, question, expected), headings in zip(asked, answers, strict=True):
-        first += headings[0] == expected
-        found += expected in headings
-        if headings[0] != expected:
-            print(f"{store.slug}: {question}\n    wanted {expected}, got {headings}")
+    async def ask(store: Store, question: str, way: str) -> tuple[list[str], float]:
+        search, way_reranker = ways[way]
+        async with limit:
+            started = perf_counter()
+            passages = await search_policy(embedder, store.id, question, search, way_reranker)
+            seconds = perf_counter() - started
+        return [passage.heading for passage in passages], seconds
+
     total = len(asked)
-    print(f"Right passage first: {first} of {total}")
-    print(f"Right passage in the best {PASSAGES}: {found} of {total}")
+    scores = {}
+    for way in ways:
+        results = await asyncio.gather(*(ask(store, question, way) for store, question, _ in asked))
+        answers = [headings for headings, _ in results]
+        ms = statistics.median(seconds for _, seconds in results) * 1000
+        first = found = 0
+        reciprocal = 0.0
+        for (store, question, right), headings in zip(asked, answers, strict=True):
+            places = [place for place, heading in enumerate(headings, start=1) if heading in right]
+            first += places[:1] == [1]
+            found += bool(places)
+            reciprocal += 1 / places[0] if places else 0
+            if way == RERANKED and places[:1] != [1]:
+                wanted = " or ".join(right)
+                print(f"{store.slug}: {question}\n    wanted {wanted}, got {headings}")
+        scores[way] = first, found, reciprocal / total, ms
+
+    print(f"\n{'Search':<8}  {'first':>9}  {f'best {PASSAGES}':>9}  {'MRR':>5}  {'median':>7}")
+    for way, (first, found, mrr, ms) in scores.items():
+        print(f"{way:<8}  {first:>3} of {total}  {found:>3} of {total}  {mrr:>5.2f}  {ms:>5.0f}ms")
     await admin_engine.dispose()
     await engine.dispose()
-    # The Q&A agent reads all of these passages, so the right one only has to be among them.
+    # The chat uses reranked hybrid search, and the Q&A agent reads all of its passages,
+    # so the right one only has to be among them.
+    _, found, _, _ = scores[RERANKED]
     return found, total
 
 

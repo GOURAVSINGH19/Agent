@@ -11,6 +11,7 @@ from datetime import datetime
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     ARRAY,
+    Computed,
     DateTime,
     Enum,
     ForeignKey,
@@ -20,12 +21,11 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.policy.rules import StorePolicy
 
-# Matches small local models such as bge-small-en and all-MiniLM-L6.
-# Picking a model with another size in step 3 needs a new migration.
 EMBEDDING_DIM = 384
 
 
@@ -248,6 +248,16 @@ class PolicyChunk(Base):
     heading: Mapped[str] = mapped_column(String(200))
     content: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+    # The words of the passage for keyword search. Postgres fills it in; see migration 0005.
+    search: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "setweight(to_tsvector('english', heading), 'A')"
+            " || setweight(to_tsvector('english', content), 'B')",
+            persisted=True,
+        ),
+        deferred=True,
+    )
 
 
 class ReplyTrace(Base):

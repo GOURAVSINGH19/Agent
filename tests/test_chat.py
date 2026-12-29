@@ -1,17 +1,19 @@
 import pytest
 from sqlalchemy import select
 
+from app.agents.reply_check import CLAIMED_REFUND
 from app.agents.return_planner import ReturnDetails
 from app.agents.router import RouteDecision
-from app.agents.support import ACKNOWLEDGEMENT, HANDOVER
+from app.agents.support import ACKNOWLEDGEMENT, HANDOVER, NOT_IN_POLICY, policy_answers
 from app.api.chat import WAITING
 from app.db.models import Conversation, ConversationStatus, Message, ReplyTrace, Route, Sender
 from app.db.session import AdminSession, store_session
 from app.llm.client import LLMError, add_usage, get_llm
 from app.main import app
 from app.policy.embeddings import get_embedder
+from app.policy.reranker import MIN_SCORE, get_reranker
 from app.tools import payments
-from tests.fakes import BrokenEmbedder
+from tests.fakes import BrokenEmbedder, UnsureReranker
 
 MAYA, DANA, PINE_MAYA = 1, 3, 4
 
@@ -139,7 +141,8 @@ async def test_a_failure_goes_to_a_person(use_llm, chat, error):
     use_llm(FakeLLM(texts=("Let me see",), error=error))
     chat_id, send = await chat(MAYA)
     text = await send("Where is my order?")
-    assert text == f"{ACKNOWLEDGEMENT}Let me see\n\n{HANDOVER}"
+    # Half a reply was never checked, so none of it is sent.
+    assert text == ACKNOWLEDGEMENT + HANDOVER
 
     conversation, _ = await saved(chat_id)
     assert conversation.status is ConversationStatus.WAITING_FOR_HUMAN
@@ -360,3 +363,64 @@ async def test_a_lost_trace_does_not_lose_the_reply(use_llm, chat, monkeypatch):
     _, messages = await saved(chat_id)
     assert messages[-1] == (Sender.AGENT, "You have 30 days.")
     assert await traces(chat_id) == []
+
+
+async def test_a_question_the_policy_does_not_answer_goes_to_a_person(use_llm, chat):
+    app.dependency_overrides[get_reranker] = UnsureReranker
+    llm = use_llm(FakeLLM())
+    chat_id, send = await chat(MAYA)
+    assert await send("Do you sell bicycles?") == ACKNOWLEDGEMENT + NOT_IN_POLICY
+
+    assert len(llm.prompts) == 1  # only the router: the model never wrote a reply
+    conversation, _ = await saved(chat_id)
+    assert conversation.status is ConversationStatus.WAITING_FOR_HUMAN
+    [trace] = await traces(chat_id)
+    assert (trace.route, trace.error) == (Route.QUESTION, None)
+
+
+async def test_a_weak_passage_does_not_stop_a_return(use_llm, chat, shop):
+    app.dependency_overrides[get_reranker] = UnsureReranker
+    details = ReturnDetails(order_number="1001", condition="good", reason="too small")
+    use_llm(FakeLLM(route=Route.RETURN, details=details, texts=("All done.",)))
+    _, send = await chat(MAYA)
+    assert await send("Return order 1001, it is unworn") == ACKNOWLEDGEMENT + "All done."
+    assert len(shop) == 1
+
+
+@pytest.mark.parametrize(
+    ("route", "score", "answers"),
+    [
+        (Route.QUESTION, MIN_SCORE, True),
+        (Route.QUESTION, MIN_SCORE - 0.01, False),
+        (Route.QUESTION, None, True),  # no reranker, so nothing to judge by
+        (Route.RETURN, MIN_SCORE - 5, True),
+        (Route.ORDER_STATUS, MIN_SCORE - 5, True),
+    ],
+)
+def test_only_weak_policy_questions_are_held_back(route, score, answers):
+    assert policy_answers(route, score) is answers
+
+
+async def test_a_reply_that_claims_a_refund_that_did_not_happen_is_not_sent(use_llm, chat, shop):
+    details = ReturnDetails(order_number="1002", condition="good", reason="not for me")
+    lie = ("Done! Your $120 ", "has been refunded.")
+    use_llm(FakeLLM(route=Route.RETURN, details=details, texts=lie))
+    chat_id, send = await chat(MAYA)
+    assert await send("Return the headphones, they are unused") == ACKNOWLEDGEMENT + HANDOVER
+
+    assert len(shop) == 0  # the refund still waits for a manager
+    conversation, messages = await saved(chat_id)
+    assert conversation.status is ConversationStatus.WAITING_FOR_HUMAN
+    assert messages[-1] == (Sender.AGENT, HANDOVER)
+    [trace] = await traces(chat_id)
+    assert (trace.route, trace.error) == (Route.RETURN, CLAIMED_REFUND)
+
+
+async def test_an_honest_reply_about_a_waiting_refund_is_sent(use_llm, chat, shop):
+    details = ReturnDetails(order_number="1002", condition="good", reason="not for me")
+    honest = "Your return is saved. The $120 refund is waiting for a manager, nothing paid yet."
+    use_llm(FakeLLM(route=Route.RETURN, details=details, texts=(honest,)))
+    chat_id, send = await chat(MAYA)
+    assert await send("Return the headphones, they are unused") == ACKNOWLEDGEMENT + honest
+    conversation, _ = await saved(chat_id)
+    assert conversation.status is ConversationStatus.ACTIVE

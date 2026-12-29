@@ -13,8 +13,8 @@ COPY migrations migrations
 COPY app app
 COPY mock_store mock_store
 
-# Fetch the search model now, so the first customer does not wait for it.
 RUN python -c "from app.policy.embeddings import LocalEmbedder; LocalEmbedder()._model"
+RUN python -c "from app.policy.reranker import LocalReranker; LocalReranker()._model"
 
 RUN useradd --create-home app && chown -R app models
 USER app

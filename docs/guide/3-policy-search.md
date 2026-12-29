@@ -219,7 +219,7 @@ if __name__ == "__main__":
 uv run python -m app.policy.index
 ```
 
-It should say `Saved 10 policy passages`: two stores with five parts each. Run it again. It should still say 10, not 20.
+It should say `Saved 36 policy passages`: two stores with 18 parts each. Run it again. It should still say 36, not 72.
 
 Now look at the real rows:
 

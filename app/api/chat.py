@@ -27,6 +27,7 @@ from app.db.models import (
 from app.db.session import store_session
 from app.llm.client import LLM, ChatMessage, get_llm, track_usage
 from app.policy.embeddings import Embedder, get_embedder
+from app.policy.reranker import Reranker, get_reranker
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +145,7 @@ async def send_message(
     session: Session,
     llm: Annotated[LLM, Depends(get_llm)],
     embedder: Annotated[Embedder, Depends(get_embedder)],
+    reranker: Annotated[Reranker, Depends(get_reranker)],
 ) -> Response:
     """Save the customer's message and stream the reply back as plain text."""
     started = perf_counter()
@@ -162,7 +164,7 @@ async def send_message(
     # Give the database connection back now. The model can take seconds to answer, and
     # a busy store would otherwise run out of connections.
     await session.close()
-    reply = _stream_and_save(llm, embedder, conversation, user, orders, history, started)
+    reply = _stream_and_save(llm, embedder, reranker, conversation, user, orders, history, started)
     return StreamingResponse(reply, media_type="text/plain")
 
 
@@ -188,6 +190,7 @@ async def _load_history(session: AsyncSession, conversation: Conversation) -> li
 async def _stream_and_save(
     llm: LLM,
     embedder: Embedder,
+    reranker: Reranker,
     conversation: Conversation,
     user: User,
     orders: list[Order],
@@ -196,7 +199,7 @@ async def _stream_and_save(
 ) -> AsyncIterator[str]:
     turn, usage = Turn(), track_usage()
     first_text_ms = answer_ms = None
-    async for text in answer(llm, embedder, turn, conversation.id, user, orders, history):
+    async for text in answer(llm, embedder, turn, conversation.id, user, orders, history, reranker):
         if first_text_ms is None:
             first_text_ms = _ms_since(started)
         if answer_ms is None and text != ACKNOWLEDGEMENT:

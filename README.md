@@ -65,6 +65,19 @@ uv run --env-file .env python -m evals.check_all
 
 It fails (exit code 1) if the routes, planner, search or outcomes score is below 95%, or if any test conversation pays out when it should not. It needs the configured provider's API key and the database. Each run makes about 60 model requests, so it can use a noticeable part of a free-tier quota. If a limit stops a check, it says `could not run`. It does not test every refund rule or store separation; `pytest` does.
 
+### Policy search
+
+Policy search is hybrid: a vector search (pgvector, local `bge-small-en-v1.5`) and a Postgres full-text search run side by side, and their rankings are merged with reciprocal rank fusion. A local cross-encoder (`bge-reranker-base`) then re-scores the merged top 10 (`app/policy/retrieval.py`, `app/policy/reranker.py`). `uv run --env-file .env python -m evals.check_search` scores each stage on 41 customer questions for each store, except one that only Pine's policy answers (81 checks, 18 passages per store). Where two passages both answer a question, either counts. It needs no API key. Last run, on a laptop CPU (Ryzen 5 5625U):
+
+| Search | Right passage first | Right passage in the best 3 | MRR | Median time |
+|---|---|---|---|---|
+| Meaning only | 59 of 81 | 72 of 81 (89%) | 0.80 | 54 ms |
+| Keywords only | 40 of 81 | 66 of 81 (81%) | 0.64 | 41 ms |
+| Hybrid | 56 of 81 | 75 of 81 (93%) | 0.79 | 54 ms |
+| **Hybrid + reranker (used by the chat)** | **68 of 81** | **78 of 81 (96%)** | **0.90** | 855 ms |
+
+**Confidence gate.** If the router says the message is a policy question and the reranker's best score is below `MIN_SCORE` (-6.0, in `app/policy/reranker.py`), the model does not answer. The customer is told the policy may not cover it and the chat goes to a person. Returns and order questions are never held back, because their answer rests on the order, not the policy text. `uv run python -m evals.check_gate` measures the gate without a settings file, database or API key. Last run: 61 of 64 answerable questions reach the model, and 35 of 40 questions outside the policy go to a person. The scores are the model's own scale, so changing the reranker model means measuring a new limit.
+
 To check only how the conversations end, such as refunded or declined (about 33 requests):
 
 ```
