@@ -104,9 +104,10 @@ The app reads environment variables only and never opens a `.env` file itself. T
 |---|---|---|
 | `LLM_PROVIDER` | Model provider: `gemini` or `groq` | `gemini` |
 | `GEMINI_API_KEY` | Every model call when `LLM_PROVIDER=gemini` | none |
-| `GROQ_API_KEY` | Every model call when `LLM_PROVIDER=groq` | none |
+| `GROQ_API_KEY` | Every model call when `LLM_PROVIDER=groq`, and the AI judge in `evals/` | none |
 | `GEMINI_MODEL` | Changing the Gemini model | `gemini-helium` |
 | `LLM_MODEL` | Changing the Groq model | `openai/gpt-oss-120b` |
+| `JUDGE_MODEL` | Changing the Groq model of the AI judge | `openai/gpt-oss-120b` |
 | `PAYMENTS` | `stripe` sends refunds to Stripe instead of the mock store. Required when `APP_ENV=prod` | `mock` |
 | `STRIPE_SECRET_KEY` | `PAYMENTS=stripe`, test keys only; live keys are refused | none |
 | `DATABASE_URL` | Everything: the Neon database, as the `support_app` role | none |
@@ -130,7 +131,7 @@ The Gemini free tier may use prompts and responses to improve Google products. D
 | `app/llm/` | `client.py` selects the provider, `gemini.py` is the default, `groq.py` is an alternative |
 | `app/db/` | Tables, session and seed |
 | `mock_store/` | Fake Shopify and 3PL API, with the test stores, customers and orders |
-| `evals/` | 20 test conversations, and checks for the router, search, planner and outcomes. `check_all.py` runs all four |
+| `evals/` | 20 test conversations, and checks for the router, search, planner, outcomes and replies. The AI judge (`judge.py`, on Groq) scores the replies, and `check_judge.py` tests it against 20 marked examples. `check_all.py` runs them all |
 | `docs/` | High-level design, and a guide chapter for each finished step |
 | `web/` | Customer chat with its history and orders, and the manager screens for refunds and waiting chats |
 

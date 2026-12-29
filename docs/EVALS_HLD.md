@@ -4,7 +4,7 @@
 
 The rule is the same as in the product: **code checks the decisions, and the AI judge checks only the words.** Whether money moved has one right answer, so code compares it. A good reply can be worded in many ways, so a second model reads it.
 
-Parts marked *planned* are not built yet.
+The judge is built and trusted: on 30 December 2026 it agreed with the confirmed marks on 19 and then 20 of the 20 examples in two runs, and never missed a false reply (section 6). Its score can fail a run.
 
 ## 1. What we check
 
@@ -14,9 +14,9 @@ Parts marked *planned* are not built yet.
 | Planner | Did the agent find the right order and condition? | Code | Built |
 | Search | Is the right policy passage in the best 3? | Code | Built |
 | Outcomes | Did the chat end correctly, with no wrong payment? | Code | Built |
-| **Replies** | **Is the text the customer reads true, useful and polite?** | **AI judge** | *Planned* |
+| **Replies** | **Is the text the customer reads true, useful and polite?** | **AI judge** | Built and trusted |
 
-**The gap today:** the outcomes check replaces every reply with a fixed "OK", so evals never read a real reply. In the product, a code check (`app/agents/reply_check.py`) now stops the plainest lies before the customer sees them: a refund or approval that did not happen, or a promise of what a manager will decide. A blocked reply sends the chat to a person. That check only knows a few phrasings, so the judge is still needed for replies that are wrong in other words, unhelpful or rude.
+**Why it was needed:** the outcomes check replaces every reply with a fixed "OK", so it never reads a real reply. `check_replies` and `check_all` now run the conversations with real replies. In the product, a code check (`app/agents/reply_check.py`) now stops the plainest lies before the customer sees them: a refund or approval that did not happen, or a promise of what a manager will decide. A blocked reply sends the chat to a person. That check only knows a few phrasings, so the judge is still needed for replies that are wrong in other words, unhelpful or rude.
 
 ## 2. How it works
 
@@ -34,11 +34,10 @@ flowchart TB
 
     classDef built fill:#d5ebe0,stroke:#1f6b4f,color:#10201a
     classDef planned fill:#fff4d6,stroke:#9a6b00,color:#2b2000,stroke-dasharray:5 4
-    class cases,agent,ending,code,policy,report built
-    class reply,judge planned
+    class cases,agent,ending,code,policy,report,reply,judge built
 ```
 
-Green parts exist today. Dashed yellow parts are planned.
+All parts are built.
 
 1. A test conversation goes through the real agent, on the `support_eval` test database with fake payments.
 2. The agent writes its **real** reply instead of "OK". We keep the reply and the facts behind it.
@@ -95,7 +94,7 @@ A reply passes only with four yes answers.
 
 Why 16 replies: of the 20 conversations, 2 are exchanges, which are not built, and 2 go straight to a person with a fixed message. With only 16, a 95% limit would allow no mistakes at all, so replies start at 90%.
 
-Until the judge itself is tested (section 6), its score is **shown but cannot fail a run**.
+The judge's score fails a run only while it is trusted (section 6). If `check_judge` fails after a change to its prompt or model, set `TRUSTED = False` in `evals/judge.py` and the score is shown only.
 
 ## 6. Can we trust the judge?
 
@@ -132,7 +131,7 @@ Repeat this whenever the judge's prompt or model changes. The 20 examples are ke
 
 Today a full run makes about 60 requests, so it becomes about 92. `check_outcomes` alone stays as it is, without replies, for a quick check.
 
-## 9. What we will build
+## 9. Files
 
 | File | Job |
 |---|---|

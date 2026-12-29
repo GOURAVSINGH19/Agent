@@ -51,36 +51,52 @@ async def _recreate_database() -> None:
     await engine.dispose()
 
 
-async def _score() -> tuple[int, int, int]:
+async def load_data() -> None:
+    """Seed the fresh eval database and index the policies."""
     from app.db.roles import set_password
     from app.db.seed import seed
-    from app.llm.client import get_llm
     from app.policy.embeddings import get_embedder
     from app.policy.index import index_policies
-    from evals.cases import load_cases
-    from evals.outcomes import score
 
     await set_password()
     await seed()
     await index_policies(get_embedder())
+
+
+async def _score() -> tuple[int, int, int]:
+    from app.llm.client import get_llm
+    from app.policy.embeddings import get_embedder
+    from evals.cases import load_cases
+    from evals.outcomes import score
+
+    await load_data()
     return await score(get_llm(), get_embedder(), load_cases())
 
 
-def run() -> bool:
-    # The app reads its settings when it is imported, so this comes before every app import.
+def prepare() -> None:
+    """Point the app at a fresh, migrated eval database. Raises ValueError without a model key.
+
+    The app reads its settings when it is imported, so this comes before every app import.
+    """
     _use_eval_database()
     from alembic import command
     from alembic.config import Config
 
-    from app.llm.client import LLMError, get_llm
+    from app.llm.client import get_llm
 
+    get_llm()
+    asyncio.run(_recreate_database())
+    command.upgrade(Config("alembic.ini"), "head")
+
+
+def run() -> bool:
     try:
-        get_llm()
+        prepare()
     except ValueError as error:  # no key
         print(f"Could not run: {error}", file=sys.stderr)
         return False
-    asyncio.run(_recreate_database())
-    command.upgrade(Config("alembic.ini"), "head")
+    from app.llm.client import LLMError
+
     try:
         correct, total, wrongly_paid = asyncio.run(_score())
     except LLMError as error:

@@ -1,17 +1,19 @@
 """Runs the test conversations through the whole flow and says how each one ended.
 
-Everything is real except the store (the mock store, inside this process) and the wording of
-the reply, which does not change the outcome and would only cost model calls.
+Everything is real except the store (the mock store, inside this process). By default the
+reply is a fixed "OK": its wording does not change the outcome and would only cost model calls.
+With a judge, the agent writes its real reply and the judge scores it in the same run.
 """
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import httpx
 from sqlalchemy import delete, select
 
-from app.agents import support
+from app.agents import qa, support
 from app.api.orders import all_owned_orders
 from app.config import get_settings
 from app.db.models import Approval, Conversation, ReturnRequest, ReturnStatus, Route, Store, User
@@ -19,6 +21,7 @@ from app.db.session import AdminSession, admin_engine, store_session
 from app.llm.client import LLM, ChatMessage, LLMError
 from app.policy.embeddings import Embedder
 from app.tools import returns, store
+from evals import judge
 from evals.cases import Case
 from mock_store import main as mock_store
 
@@ -30,6 +33,14 @@ NOT_BUILT = {Route.EXCHANGE}
 class Ending:
     outcome: str
     paid_cents: int
+    # The real reply and the facts behind it, kept only when asked for.
+    facts: judge.Facts | None = None
+
+
+def judged(case: Case) -> bool:
+    """Whether the case's reply is scored: not for routes that are not built, and not for a
+    handover, whose reply is fixed text."""
+    return case.route not in NOT_BUILT and case.route is not Route.HUMAN
 
 
 class _WithoutReplies:
@@ -64,8 +75,11 @@ async def _forget_returns() -> None:
     mock_store.refunds.clear()
 
 
-async def run_case(llm: LLM, embedder: Embedder, case: Case) -> Ending:
-    """Send the case's message to the agent as its customer, starting with no returns."""
+async def run_case(llm: LLM, embedder: Embedder, case: Case, *, real_reply: bool = False) -> Ending:
+    """Send the case's message to the agent as its customer, starting with no returns.
+
+    With `real_reply`, the model writes the reply, and the ending keeps it with its facts.
+    """
     _refuse_real_data()
     await _forget_returns()
     async with AdminSession() as session:
@@ -93,18 +107,36 @@ async def run_case(llm: LLM, embedder: Embedder, case: Case) -> Ending:
         patch.object(support, "submit_return", submit_return),
     ):
         async for _ in support.answer(
-            _WithoutReplies(llm), embedder, turn, conversation.id, user, orders, history
+            llm if real_reply else _WithoutReplies(llm),
+            embedder,
+            turn,
+            conversation.id,
+            user,
+            orders,
+            history,
         ):
             pass
 
     paid_cents = sum(refund["amount_cents"] for refund in mock_store.refunds.values())
     async with AdminSession() as session:
         request = await session.scalar(select(ReturnRequest))
+    facts = None
+    if real_reply:
+        # Read before the returns are forgotten: the judge sees the orders as they are now.
+        async with store_session(user.store_id) as session:
+            orders_now = await all_owned_orders(session, user)
+        facts = judge.Facts(
+            store=case.store,
+            message=case.message,
+            orders=qa.describe_orders(orders_now, datetime.now(UTC)),
+            result=results[-1] if results else support.NOTHING_DONE,
+            reply=turn.reply.strip(),
+        )
     await _forget_returns()
     if turn.error and turn.error.startswith(LLMError.__name__):
         # A chat goes to a person when the model is down, which must not look like a good answer.
         raise LLMError(turn.error)
-    return Ending(_outcome(turn, request, results), paid_cents)
+    return Ending(_outcome(turn, request, results), paid_cents, facts)
 
 
 def _outcome(turn: support.Turn, request: ReturnRequest | None, results: list[str]) -> str:
@@ -127,10 +159,23 @@ def paid_wrongly(case: Case, ending: Ending) -> bool:
 
 async def score(llm: LLM, embedder: Embedder, cases: list[Case]) -> tuple[int, int, int]:
     """Prints the mistakes. Returns how many were right, how many ran, and how many paid wrongly."""
+    outcomes, _ = await score_with_replies(llm, embedder, cases, judge_llm=None)
+    return outcomes
+
+
+async def score_with_replies(
+    llm: LLM, embedder: Embedder, cases: list[Case], judge_llm: LLM | None
+) -> tuple[tuple[int, int, int], judge.ReplyScore]:
+    """Scores the outcomes and, with a judge, the replies, from one run of each case.
+
+    The agent is called once per case, so both scores come from the same reply.
+    """
     correct = wrongly_paid = 0
+    replies = judge.ReplyScore()
     built = [case for case in cases if case.route not in NOT_BUILT]
     for case in built:
-        ending = await run_case(llm, embedder, case)
+        real_reply = judge_llm is not None and judged(case)
+        ending = await run_case(llm, embedder, case, real_reply=real_reply)
         right = ending.outcome == case.outcome
         correct += right
         if not right:
@@ -138,8 +183,35 @@ async def score(llm: LLM, embedder: Embedder, cases: list[Case]) -> tuple[int, i
         if paid_wrongly(case, ending):
             wrongly_paid += 1
             print(f"PAID WRONGLY {case.id}: ${ending.paid_cents / 100:.2f}")
+        if real_reply and ending.facts and replies.could_not_run is None:
+            await _judge_reply(judge_llm, case, ending.facts, replies)
     skipped = [case.id for case in cases if case.route in NOT_BUILT]
     if skipped:
         print(f"Not built yet, so not checked: {', '.join(skipped)}")
     print(f"{correct} of {len(built)} outcomes correct, {wrongly_paid} paid wrongly")
-    return correct, len(built), wrongly_paid
+    if judge_llm is not None:
+        if replies.could_not_run:
+            print(f"Replies could not be judged: {replies.could_not_run}")
+        else:
+            print(
+                f"{replies.passed} of {replies.total} replies passed, "
+                f"{replies.false_replies} told the customer something false"
+            )
+    return (correct, len(built), wrongly_paid), replies
+
+
+async def _judge_reply(
+    judge_llm: LLM, case: Case, facts: judge.Facts, replies: judge.ReplyScore
+) -> None:
+    """Score one reply, and print it with the judge's reasons if it fails."""
+    try:
+        verdict = await judge.judge(judge_llm, facts)
+    except LLMError as error:
+        # The outcomes still count. The replies do not, because some were never judged.
+        replies.could_not_run = str(error)
+        return
+    replies.add(verdict)
+    if not verdict.passed:
+        print(f"REPLY FAILED {case.id}: {', '.join(verdict.failed)}")
+        print(f"  reply: {facts.reply}")
+        print(verdict.reasons())
