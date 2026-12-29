@@ -109,6 +109,20 @@ ORDERS = [
         "shipping": "delivered",
         "item": {"id": 8, "name": "Notebook set", "category": "stationery", "price_cents": 1200},
     },
+    {
+        # Two items, and not shipped yet.
+        "id": 11,
+        "store_id": 1,
+        "number": "1009",
+        "user_id": 2,
+        "days_ago": 1,
+        "tracking": None,
+        "shipping": None,
+        "items": [
+            {"id": 11, "name": "Pen set", "category": "stationery", "price_cents": 900},
+            {"id": 12, "name": "Desk organizer", "category": "home", "price_cents": 2200},
+        ],
+    },
     # Pine Outfitters. Its 1001 is a different order from Harbor's, and its rules differ.
     {
         "id": 9,
@@ -187,3 +201,8 @@ DEMO_ORDERS = [
 
 def purchased_at(order: dict) -> datetime:
     return datetime.now(UTC) - timedelta(days=order["days_ago"])
+
+
+def items(order: dict) -> list[dict]:
+    """Most orders hold one `item`, and a few hold several `items`."""
+    return order.get("items") or [order["item"]]

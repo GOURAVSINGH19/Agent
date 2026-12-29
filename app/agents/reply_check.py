@@ -44,6 +44,7 @@ CLAUSE_END = re.compile(r"[,;:\u2014]|\s-\s")
 # What the result of a return says when money was paid, or when a refund was approved.
 RESULT_REFUNDED = re.compile(r"\bwas refunded\b")
 RESULT_APPROVED = re.compile(r"\bwas refunded\b|\bis approved\b|\breturn was accepted\b")
+RESULT_EXCHANGED = re.compile(r"\bexchange was accepted\b")
 
 CLAIMED_REFUND = "Reply check: the reply claims a refund that was not paid"
 CLAIMED_APPROVAL = "Reply check: the reply claims an approval that was not given"
@@ -69,6 +70,9 @@ def check_reply(reply: str, route: Route, result: str, orders: list[Order]) -> s
 
 def _facts(route: Route, result: str, orders: list[Order]) -> tuple[bool, bool]:
     """Whether the reply may say that money was refunded, and that something was approved."""
+    if route is Route.EXCHANGE:
+        # No refund comes with an exchange. Only this message's result can accept one.
+        return False, bool(RESULT_EXCHANGED.search(result))
     if route is Route.RETURN:
         # The reply is about this message's return, so only its result counts. An earlier
         # refund on another order must not let "your refund was paid" through.

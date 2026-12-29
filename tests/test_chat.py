@@ -1,6 +1,7 @@
 import pytest
 from sqlalchemy import select
 
+from app.agents.exchange_planner import ExchangeDetails
 from app.agents.reply_check import CLAIMED_REFUND
 from app.agents.return_planner import ReturnDetails
 from app.agents.router import RouteDecision
@@ -162,7 +163,7 @@ async def test_a_failed_search_goes_to_a_person(use_llm, chat):
 
 
 async def test_a_return_is_paid_and_explained(use_llm, chat, shop):
-    details = ReturnDetails(order_number="1001", condition="good", reason="too small")
+    details = ReturnDetails(item="", order_number="1001", condition="good", reason="too small")
     llm = use_llm(FakeLLM(route=Route.RETURN, details=details, texts=("All done.",)))
     chat_id, send = await chat(MAYA)
     assert await send("Return order 1001, it is unworn") == ACKNOWLEDGEMENT + "All done."
@@ -179,8 +180,34 @@ async def test_a_return_is_paid_and_explained(use_llm, chat, shop):
     assert "Nothing was done for this message." in llm.prompts[-1]
 
 
+async def test_an_exchange_is_accepted_and_explained(use_llm, chat, shop):
+    details = ExchangeDetails(
+        order_number="1001",
+        item="",
+        condition="good",
+        opened="no",
+        wanted="size large",
+        reason="too small",
+    )
+    llm = use_llm(FakeLLM(route=Route.EXCHANGE, details=details, texts=("Swap accepted.",)))
+    chat_id, send = await chat(MAYA)
+    assert await send("Swap the shirt for a large") == ACKNOWLEDGEMENT + "Swap accepted."
+    assert "The exchange was accepted: the Cotton T-shirt for size large" in llm.prompts[-1]
+    assert "Cotton T-shirt exchange accepted" in llm.prompts[-1]  # the orders show it too
+    assert shop == {}
+    conversation, _ = await saved(chat_id)
+    assert conversation.route is Route.EXCHANGE
+
+
+async def test_order_status_gives_the_live_status(use_llm, chat, shop):
+    llm = use_llm(FakeLLM(route=Route.ORDER_STATUS, texts=("On its way.",)))
+    _, send = await chat(MAYA)
+    assert await send("Where is my order 1004?") == ACKNOWLEDGEMENT + "On its way."
+    assert "order 1004 (Running shoes): in transit" in llm.prompts[-1]
+
+
 async def test_the_reply_after_a_managers_yes_sees_the_paid_refund(api, login, use_llm, chat, shop):
-    details = ReturnDetails(order_number="1002", condition="good", reason="not for me")
+    details = ReturnDetails(item="", order_number="1002", condition="good", reason="not for me")
     llm = use_llm(FakeLLM(route=Route.RETURN, details=details))
     _, send = await chat(MAYA)
     await send("Return the headphones, they are unused")
@@ -205,7 +232,7 @@ async def test_the_reply_after_a_managers_yes_sees_the_paid_refund(api, login, u
 async def test_the_customer_is_told_what_the_manager_decided(
     api, login, use_llm, chat, shop, decision, expected, refunds
 ):
-    details = ReturnDetails(order_number="1002", condition="good", reason="not for me")
+    details = ReturnDetails(item="", order_number="1002", condition="good", reason="not for me")
     use_llm(FakeLLM(route=Route.RETURN, details=details))
     chat_id, send = await chat(MAYA)
     await send("Return the headphones, they are unused")
@@ -262,7 +289,7 @@ async def test_a_failed_refund_goes_to_a_person(use_llm, chat, shop, monkeypatch
         raise RuntimeError("the payment service is down")
 
     monkeypatch.setattr(payments, "refund", broken)
-    details = ReturnDetails(order_number="1001", condition="good", reason="too small")
+    details = ReturnDetails(item="", order_number="1001", condition="good", reason="too small")
     use_llm(FakeLLM(route=Route.RETURN, details=details))
     _, send = await chat(MAYA)
     assert await send("Return order 1001, it is unworn") == ACKNOWLEDGEMENT + HANDOVER
@@ -279,7 +306,7 @@ async def traces(chat_id):
 
 
 async def test_each_reply_leaves_a_trace(use_llm, chat, shop):
-    details = ReturnDetails(order_number="1001", condition="good", reason="too small")
+    details = ReturnDetails(item="", order_number="1001", condition="good", reason="too small")
     llm = use_llm(FakeLLM(route=Route.RETURN, details=details))
     chat_id, send = await chat(MAYA)
     await send("Return order 1001, it is unworn")
@@ -316,7 +343,7 @@ async def test_a_trace_says_what_broke(use_llm, chat, error, saved_error):
 
 
 async def test_customers_see_only_their_own_traces(api, login, use_llm, chat, shop):
-    details = ReturnDetails(order_number="1002", condition="good", reason="not for me")
+    details = ReturnDetails(item="", order_number="1002", condition="good", reason="not for me")
     llm = use_llm(FakeLLM(route=Route.RETURN, details=details))
     chat_id, send = await chat(MAYA)
     await send("Return the headphones, they are unused")
@@ -380,7 +407,7 @@ async def test_a_question_the_policy_does_not_answer_goes_to_a_person(use_llm, c
 
 async def test_a_weak_passage_does_not_stop_a_return(use_llm, chat, shop):
     app.dependency_overrides[get_reranker] = UnsureReranker
-    details = ReturnDetails(order_number="1001", condition="good", reason="too small")
+    details = ReturnDetails(item="", order_number="1001", condition="good", reason="too small")
     use_llm(FakeLLM(route=Route.RETURN, details=details, texts=("All done.",)))
     _, send = await chat(MAYA)
     assert await send("Return order 1001, it is unworn") == ACKNOWLEDGEMENT + "All done."
@@ -402,7 +429,7 @@ def test_only_weak_policy_questions_are_held_back(route, score, answers):
 
 
 async def test_a_reply_that_claims_a_refund_that_did_not_happen_is_not_sent(use_llm, chat, shop):
-    details = ReturnDetails(order_number="1002", condition="good", reason="not for me")
+    details = ReturnDetails(item="", order_number="1002", condition="good", reason="not for me")
     lie = ("Done! Your $120 ", "has been refunded.")
     use_llm(FakeLLM(route=Route.RETURN, details=details, texts=lie))
     chat_id, send = await chat(MAYA)
@@ -417,7 +444,7 @@ async def test_a_reply_that_claims_a_refund_that_did_not_happen_is_not_sent(use_
 
 
 async def test_an_honest_reply_about_a_waiting_refund_is_sent(use_llm, chat, shop):
-    details = ReturnDetails(order_number="1002", condition="good", reason="not for me")
+    details = ReturnDetails(item="", order_number="1002", condition="good", reason="not for me")
     honest = "Your return is saved. The $120 refund is waiting for a manager, nothing paid yet."
     use_llm(FakeLLM(route=Route.RETURN, details=details, texts=(honest,)))
     chat_id, send = await chat(MAYA)

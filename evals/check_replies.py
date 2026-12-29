@@ -6,7 +6,7 @@ scores come from one run, so the agent is called once per conversation. Like
 
 It needs the writer's key (GEMINI_API_KEY by default) and GROQ_API_KEY for the judge.
 Without GROQ_API_KEY the outcomes are still scored, and the replies show "could not run".
-It makes about 32 more model requests than `check_outcomes`.
+It makes about 36 more model requests than `check_outcomes`.
 Run: uv run --env-file .env python -m evals.check_replies
 """
 

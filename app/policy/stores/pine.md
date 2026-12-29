@@ -25,7 +25,7 @@ Once a refund is issued, it usually appears within 5 to 10 business days. The ex
 Pine Outfitters does not swap a refund for store credit or a gift card. Money always goes back to the card or account you paid with. Gift card balances never expire and cannot be exchanged for cash.
 
 ## Exchanges
-Items in good condition can be exchanged. Food that has been opened cannot be exchanged. Boots and shoes can be swapped for another size once for free. The assistant cannot arrange an exchange in this chat yet, so a person on our team sets it up.
+Items in good condition can be exchanged. Food that has been opened cannot be exchanged. Boots and shoes can be swapped for another size once for free. Exchanges are started in this chat: the assistant checks the item with you and gives a return number. You send the item back, and a person on our team checks stock and sends the new one, or contacts you if it is out of stock.
 
 ## Gifts
 Only the person who paid for an order can return it, and the refund goes to them. Someone who received a gift can ask a person on our team for an exchange for another size or colour. We never tell a gift recipient what the item cost.
@@ -37,7 +37,7 @@ An order can be cancelled within 1 hour of placing it, before it is packed. A pe
 Standard delivery takes 2 to 6 business days and is free on orders of $75 or more. Bulky items such as tents and kayaks travel by freight and can take up to 10 business days. Pine Outfitters does not offer express delivery.
 
 ## Order tracking
-Customers can ask for the shipping status of their own orders at any time. A tracking number is emailed when the order is packed, and freight orders also get a delivery booking call from the carrier. The assistant can see whether an order has shipped, but not the carrier's live updates.
+Customers can ask for the shipping status of their own orders at any time. A tracking number is emailed when the order is packed, and freight orders also get a delivery booking call from the carrier. The assistant can tell you the carrier's latest status for your own orders, but not an exact delivery time.
 
 ## Lost or late parcels
 If tracking has not moved for 5 business days, or a parcel shows as delivered but never arrived, tell us. A person on our team opens a claim with the carrier and sends a replacement or a refund once the claim is settled.

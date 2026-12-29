@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     clerk_secret_key: SecretStr | None = None
     llm_provider: Literal["gemini", "groq"] = "gemini"
     llm_model: str = "openai/gpt-oss-120b"
-    gemini_model: str = "Gemini 3.5 Flash Lite"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_api_key: SecretStr | None = None
     stripe_secret_key: SecretStr | None = None
     payments: Literal["mock", "stripe"] = "mock"

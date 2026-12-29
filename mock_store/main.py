@@ -10,13 +10,15 @@ from typing import Literal
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
-from mock_store.data import DEMO_ORDERS, ORDERS, STORES, purchased_at
+from mock_store.data import DEMO_ORDERS, ORDERS, STORES, items, purchased_at
 
 app = FastAPI(title="Mock store and shipping API")
 
 _slugs = {s["id"]: s["slug"] for s in STORES}
 _orders = {(_slugs[o["store_id"]], o["number"]): o for o in [*ORDERS, *DEMO_ORDERS]}
-_by_tracking = {(_slugs[o["store_id"]], o["tracking"]): o for o in [*ORDERS, *DEMO_ORDERS]}
+_by_tracking = {
+    (_slugs[o["store_id"]], o["tracking"]): o for o in [*ORDERS, *DEMO_ORDERS] if o["tracking"]
+}
 _authorizations: dict[tuple[str, str], dict] = {}
 refunds: dict[tuple[str, str], dict] = {}
 _numbers = count(1)
@@ -42,7 +44,7 @@ def get_order(store: str, number: str) -> dict:
         "number": order["number"],
         "purchased_at": purchased_at(order),
         "tracking_number": order["tracking"],
-        "items": [order["item"]],
+        "items": items(order),
     }
 
 
@@ -55,7 +57,7 @@ def create_authorization(
     if key in _authorizations:
         return _authorizations[key]
     order = _orders.get((store, body.order_number))
-    if order is None or order["item"]["id"] != body.item_id:
+    if order is None or body.item_id not in {item["id"] for item in items(order)}:
         raise HTTPException(404, "Order item not found")
     result = {"rma_id": f"RMA-{next(_numbers):05d}", **body.model_dump()}
     _authorizations[key] = result
@@ -71,7 +73,7 @@ def create_refund(store: str, body: RefundRequest, idempotency_key: str = Header
     order = _orders.get((store, body.order_number))
     if order is None:
         raise HTTPException(404, "Order not found")
-    if not 0 < body.amount_cents <= order["item"]["price_cents"]:
+    if not 0 < body.amount_cents <= max(item["price_cents"] for item in items(order)):
         raise HTTPException(400, "The amount does not fit the order")
     result = {"refund_id": f"mock_refund_{len(refunds) + 1}", **body.model_dump()}
     refunds[key] = result

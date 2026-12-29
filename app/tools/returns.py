@@ -15,6 +15,7 @@ from app.db.models import (
     Approval,
     Conversation,
     Message,
+    Order,
     OrderItem,
     ReturnRequest,
     ReturnStatus,
@@ -40,6 +41,29 @@ ALREADY = (
     "This item was already returned in an earlier request, so no new return was made. "
     "Tell the customer that. "
 )
+ASK_ITEM = (
+    "Nothing was done yet. Order {number} has several items: {items}. Ask which one they "
+    "want to {action}."
+)
+BEING_EXCHANGED = (
+    "Nothing was done. The {item} is already being exchanged, so it cannot also be "
+    "returned. Tell the customer that, and offer a person."
+)
+
+
+def pick_item(order: Order, wanted: str) -> OrderItem | None:
+    """The item the customer means, or None if the order has several and it is unclear."""
+    if len(order.items) == 1:
+        return order.items[0]
+    wanted = wanted.strip().lower()
+    if not wanted:
+        return None
+    found = [i for i in order.items if wanted in i.name.lower() or i.name.lower() in wanted]
+    return found[0] if len(found) == 1 else None
+
+
+def item_names(order: Order) -> str:
+    return ", ".join(item.name for item in order.items)
 
 
 async def submit_return(
@@ -54,9 +78,11 @@ async def submit_return(
         order = await owned_order(session, user, number)
         if order is None:
             return NOT_FOUND
-        if len(order.items) != 1:
-            raise NotImplementedError("A person has to choose the item in this order")
-        item = order.items[0]
+        item = pick_item(order, details.item)
+        if item is None:
+            return ASK_ITEM.format(number=order.number, items=item_names(order), action="return")
+        if item.exchange_request is not None:
+            return BEING_EXCHANGED.format(item=item.name)
 
         earlier = ALREADY
         if item.return_request is None:

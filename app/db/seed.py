@@ -7,7 +7,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.db.models import Order, OrderItem, Store, User
 from app.db.session import AdminSession, admin_engine
-from mock_store.data import ORDERS, STORES, USERS, purchased_at
+from mock_store.data import ORDERS, STORES, USERS, items, purchased_at
 
 
 async def seed() -> None:
@@ -29,7 +29,7 @@ async def seed() -> None:
                     user_id=order["user_id"],
                     purchased_at=purchased_at(order),
                     tracking_number=order["tracking"],
-                    items=[OrderItem(store_id=order["store_id"], **order["item"])],
+                    items=[OrderItem(store_id=order["store_id"], **i) for i in items(order)],
                 )
             )
         # Fixed ids bypass the sequences, so move them past the seeded rows.

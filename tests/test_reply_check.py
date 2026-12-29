@@ -126,3 +126,28 @@ def test_asking_for_details_passes():
     result = ASK_CONDITION.format(number="1001", item="Cotton T-shirt")
     reply = "Is it the Cotton T-shirt from order 1001, and is it unused and undamaged?"
     assert check_reply(reply, Route.RETURN, result, orders()) is None
+
+
+EXCHANGED = (
+    "The exchange was accepted: the Cotton T-shirt for size large. Return number: RMA-2. "
+    "The customer sends the Cotton T-shirt back. A person on our team checks stock and sends "
+    "the new item, or contacts the customer if it is out of stock. Nothing was refunded."
+)
+
+
+def test_an_accepted_exchange_can_be_called_accepted():
+    reply = "Your exchange is accepted. Please send the shirt back with return number RMA-2."
+    assert check_reply(reply, Route.EXCHANGE, EXCHANGED, []) is None
+
+
+def test_a_declined_exchange_cannot_be_called_accepted():
+    reply = "Good news, your swap has been accepted!"
+    result = "The exchange was declined. Opened food cannot be exchanged."
+    assert check_reply(reply, Route.EXCHANGE, result, []) == CLAIMED_APPROVAL
+
+
+def test_an_exchange_never_comes_with_a_refund():
+    reply = "Your exchange is accepted, and the difference has been refunded."
+    assert check_reply(reply, Route.EXCHANGE, EXCHANGED, orders(ReturnStatus.REFUNDED)) == (
+        CLAIMED_REFUND
+    )

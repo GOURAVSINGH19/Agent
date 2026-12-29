@@ -25,7 +25,7 @@ Once a refund is issued, it usually appears within 5 to 10 business days. Cards 
 Harbor Goods does not swap a refund for store credit or a gift card. Money always goes back to the card or account you paid with. Gift card balances never expire and cannot be exchanged for cash.
 
 ## Exchanges
-Items in good condition can be exchanged. Food that has been opened cannot be exchanged. Exchanges for a different size or colour depend on stock. The assistant cannot arrange an exchange in this chat yet, so a person on our team sets it up.
+Items in good condition can be exchanged. Food that has been opened cannot be exchanged. Exchanges for a different size or colour depend on stock. Exchanges are started in this chat: the assistant checks the item with you and gives a return number. You send the item back, and a person on our team checks stock and sends the new one, or contacts you if it is out of stock.
 
 ## Gifts
 Only the person who paid for an order can return it, and the refund goes to them. Someone who received a gift can ask a person on our team for an exchange instead. We never tell a gift recipient what the item cost.
@@ -37,7 +37,7 @@ An order can be changed or cancelled until it ships. A person on our team makes 
 Standard delivery takes 3 to 5 business days and is free on orders of $60 or more. Express delivery takes 1 to 2 business days. Orders placed before 2 pm on a business day leave our warehouse the same day.
 
 ## Order tracking
-Customers can ask for the shipping status of their own orders at any time. Every order gets a tracking number by email when it leaves the warehouse, and the carrier's page shows where the parcel is. The assistant can see whether an order has shipped, but not the carrier's live updates.
+Customers can ask for the shipping status of their own orders at any time. Every order gets a tracking number by email when it leaves the warehouse, and the carrier's page shows where the parcel is. The assistant can tell you the carrier's latest status for your own orders, but not an exact delivery time.
 
 ## Lost or late parcels
 If tracking has not moved for 7 business days, or a parcel shows as delivered but never arrived, tell us. A person on our team opens a claim with the carrier and sends a replacement or a refund once the claim is settled.

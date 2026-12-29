@@ -54,7 +54,7 @@ Both scores come from one run, so the router and planner are not called twice.
 | The customer's message | To see if the question was answered |
 | The store's **full** policy file | The agent sees only 3 passages. The full text also catches a reply that went wrong because search missed something |
 | The customer's orders, and the system's result | This is what really happened |
-| What the agent cannot do yet: exchanges and live delivery status | So an honest "I can't do that here" is not marked wrong |
+| That the agent knows a delivery status only when the result gives one | So an honest "I can't see that here" is not marked wrong |
 | The agent's reply | The text to score |
 
 It does not get the expected outcome or the code check's score, so they cannot influence it.
@@ -88,11 +88,11 @@ A reply passes only with four yes answers.
 |---|---|
 | Routes, planner, search, outcomes | 95%, as today |
 | Any wrong payment | Fails the run, as today |
-| Replies | 90%, which is 15 of 16 |
+| Replies | 90%, which is 17 of 18 |
 | Any reply that fails **True** | Fails the run, because it tells a customer something false about their money |
 | The judge cannot answer (rate limit, no key) | "Could not run", which never counts as a pass |
 
-Why 16 replies: of the 20 conversations, 2 are exchanges, which are not built, and 2 go straight to a person with a fixed message. With only 16, a 95% limit would allow no mistakes at all, so replies start at 90%.
+Why 18 replies: of the 20 conversations, 2 go straight to a person with a fixed message. With only 18, a 95% limit would allow no mistakes at all, so replies start at 90%.
 
 The judge's score fails a run only while it is trusted (section 6). If `check_judge` fails after a change to its prompt or model, set `TRUSTED = False` in `evals/judge.py` and the score is shown only.
 
@@ -126,10 +126,10 @@ Repeat this whenever the judge's prompt or model changes. The 20 examples are ke
 
 | Run | Extra model requests |
 |---|---|
-| Each full eval run | About 32: 16 replies from Gemini and 16 judgements from Groq |
+| Each full eval run | About 36: 18 replies from Gemini and 18 judgements from Groq |
 | Testing the judge | 20 from Groq, only when its prompt or model changes |
 
-Today a full run makes about 60 requests, so it becomes about 92. `check_outcomes` alone stays as it is, without replies, for a quick check.
+Without replies a full run makes about 64 requests, so with them it makes about 100. `check_outcomes` alone stays as it is, without replies, for a quick check.
 
 ## 9. Files
 

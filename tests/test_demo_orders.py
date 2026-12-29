@@ -16,7 +16,7 @@ class ReturnLLM:
     async def parse(self, *, system, messages, schema):
         if schema is RouteDecision:
             return RouteDecision(route=Route.RETURN)
-        return ReturnDetails(order_number="1101", condition="good", reason="not needed")
+        return ReturnDetails(item="", order_number="1101", condition="good", reason="not needed")
 
     async def stream_text(self, *, system, messages):
         yield "Done."

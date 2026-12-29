@@ -159,6 +159,9 @@ class OrderItem(Base):
     return_request: Mapped["ReturnRequest | None"] = relationship(
         back_populates="item", lazy="selectin"
     )
+    exchange_request: Mapped["ExchangeRequest | None"] = relationship(
+        back_populates="item", lazy="selectin"
+    )
     order: Mapped[Order] = relationship(back_populates="items", lazy="joined")
 
     @property
@@ -218,6 +221,36 @@ class ReturnRequest(Base):
     def idempotency_key(self) -> str:
         """The same return always sends Stripe the same key, so a retry cannot pay twice."""
         return f"return-{self.id}"
+
+
+class ExchangeRequest(Base):
+    """An accepted exchange. A person on the store's team checks stock and sends the new item.
+
+    No money moves, so there is no approval and no refund.
+    """
+
+    __tablename__ = "exchange_requests"
+    __table_args__ = (
+        _same_store("order_item_id", "order_items"),
+        _same_store("conversation_id", "conversations"),
+        UniqueConstraint("store_id", "id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    store_id: Mapped[int]
+    # Unique: an item can be exchanged once, however many times the request is retried.
+    order_item_id: Mapped[int] = mapped_column(unique=True)
+    conversation_id: Mapped[uuid.UUID | None]
+    wanted: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    rma_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    item: Mapped[OrderItem] = relationship(back_populates="exchange_request", lazy="joined")
+
+    @property
+    def idempotency_key(self) -> str:
+        return f"exchange-{self.id}"
 
 
 class Approval(Base):

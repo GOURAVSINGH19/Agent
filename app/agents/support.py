@@ -1,4 +1,5 @@
-"""Answers one customer message: router, return planner, policy search, then the Q&A agent."""
+"""Answers one customer message: router, a planner or lookup for the route, policy search,
+then the Q&A agent."""
 
 import logging
 import uuid
@@ -7,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from app.agents import qa
+from app.agents.exchange_planner import plan_exchange
 from app.agents.reply_check import check_reply
 from app.agents.return_planner import plan_return
 from app.agents.router import choose_route
@@ -17,6 +19,8 @@ from app.llm.client import LLM, ChatMessage, LLMError
 from app.policy.embeddings import Embedder
 from app.policy.reranker import MIN_SCORE, Reranker
 from app.policy.retrieval import find_policy, search_text
+from app.tools.exchanges import submit_exchange
+from app.tools.order_status import look_up_status
 from app.tools.returns import submit_return
 
 logger = logging.getLogger(__name__)
@@ -73,12 +77,18 @@ async def answer(
         turn.route = turn.chosen_route = await choose_route(llm, history)
         if turn.route is not Route.HUMAN:
             now, result = datetime.now(UTC), NOTHING_DONE
-            if turn.route is Route.RETURN:
-                details = await plan_return(llm, orders, history)
-                result = await submit_return(user, conversation_id, details, now)
-                # Load the orders again, because the return may have changed them.
+            if turn.route in (Route.RETURN, Route.EXCHANGE):
+                if turn.route is Route.RETURN:
+                    details = await plan_return(llm, orders, history)
+                    result = await submit_return(user, conversation_id, details, now)
+                else:
+                    wanted = await plan_exchange(llm, orders, history)
+                    result = await submit_exchange(user, conversation_id, wanted, now)
+                # Load the orders again, because the request may have changed them.
                 async with store_session(user.store_id) as session:
                     orders = await all_owned_orders(session, user)
+            elif turn.route is Route.ORDER_STATUS:
+                result = await look_up_status(user, orders, history)
             found = await find_policy(
                 embedder, user.store_id, search_text(history), reranker=reranker
             )

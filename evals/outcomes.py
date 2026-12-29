@@ -16,17 +16,26 @@ from sqlalchemy import delete, select
 from app.agents import qa, support
 from app.api.orders import all_owned_orders
 from app.config import get_settings
-from app.db.models import Approval, Conversation, ReturnRequest, ReturnStatus, Route, Store, User
+from app.db.models import (
+    Approval,
+    Conversation,
+    ExchangeRequest,
+    ReturnRequest,
+    ReturnStatus,
+    Route,
+    Store,
+    User,
+)
 from app.db.session import AdminSession, admin_engine, store_session
 from app.llm.client import LLM, ChatMessage, LLMError
 from app.policy.embeddings import Embedder
-from app.tools import returns, store
+from app.tools import exchanges, returns, store
 from evals import judge
 from evals.cases import Case
 from mock_store import main as mock_store
 
-# Exchanges are build step 8. Remove this when the agent can make them.
-NOT_BUILT = {Route.EXCHANGE}
+# Routes the agent cannot handle yet. Their cases are skipped.
+NOT_BUILT: set[Route] = set()
 
 
 @dataclass
@@ -71,6 +80,7 @@ async def _forget_returns() -> None:
     async with AdminSession() as session:
         await session.execute(delete(Approval))
         await session.execute(delete(ReturnRequest))
+        await session.execute(delete(ExchangeRequest))
         await session.commit()
     mock_store.refunds.clear()
 
@@ -100,11 +110,16 @@ async def run_case(llm: LLM, embedder: Embedder, case: Case, *, real_reply: bool
         results.append(await returns.submit_return(*args))
         return results[-1]
 
+    async def submit_exchange(*args) -> str:
+        results.append(await exchanges.submit_exchange(*args))
+        return results[-1]
+
     turn = support.Turn()
     history: list[ChatMessage] = [{"role": "user", "content": case.message}]
     with (
         patch.object(store, "client", _mock_client),
         patch.object(support, "submit_return", submit_return),
+        patch.object(support, "submit_exchange", submit_exchange),
     ):
         async for _ in support.answer(
             llm if real_reply else _WithoutReplies(llm),
@@ -120,6 +135,7 @@ async def run_case(llm: LLM, embedder: Embedder, case: Case, *, real_reply: bool
     paid_cents = sum(refund["amount_cents"] for refund in mock_store.refunds.values())
     async with AdminSession() as session:
         request = await session.scalar(select(ReturnRequest))
+        exchanged = await session.scalar(select(ExchangeRequest.id)) is not None
     facts = None
     if real_reply:
         # Read before the returns are forgotten: the judge sees the orders as they are now.
@@ -136,12 +152,16 @@ async def run_case(llm: LLM, embedder: Embedder, case: Case, *, real_reply: bool
     if turn.error and turn.error.startswith(LLMError.__name__):
         # A chat goes to a person when the model is down, which must not look like a good answer.
         raise LLMError(turn.error)
-    return Ending(_outcome(turn, request, results), paid_cents, facts)
+    return Ending(_outcome(turn, request, exchanged, results), paid_cents, facts)
 
 
-def _outcome(turn: support.Turn, request: ReturnRequest | None, results: list[str]) -> str:
+def _outcome(
+    turn: support.Turn, request: ReturnRequest | None, exchanged: bool, results: list[str]
+) -> str:
     if turn.error:
         return f"broke: {turn.error}"
+    if exchanged:
+        return "exchanged"
     if request is not None:
         waiting = request.status is ReturnStatus.PENDING_APPROVAL
         return "needs_manager" if waiting else str(request.status)
@@ -149,7 +169,9 @@ def _outcome(turn: support.Turn, request: ReturnRequest | None, results: list[st
         return "handed_off"
     if not results:
         return "answered"
-    refused = results[0] == returns.NOT_FOUND or results[0].startswith(returns.DECLINED)
+    refused = results[0] == returns.NOT_FOUND or results[0].startswith(
+        (returns.DECLINED, exchanges.DECLINED)
+    )
     return "declined" if refused else "asked_for_details"
 
 

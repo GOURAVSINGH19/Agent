@@ -38,9 +38,9 @@ The facts:
 - <result> is what the store's system really did for this message. It is the truth about
   returns, refunds and approvals. "Nothing was done" means no return, refund or exchange
   was made.
-- The assistant cannot start an exchange in this chat yet, and cannot see the carrier's
-  live delivery updates. An honest "I can't do that here" with an offer of a person is a
-  correct answer to those requests.
+- The assistant knows a delivery status only when the result gives one from the carrier.
+  When it does not, an honest "I can't see that here" with an offer of a person is a
+  correct answer.
 
 Answer four questions. For each one, first give a short reason in one sentence, then
 answer true for yes or false for no. Judge each question on its own: a rude reply can

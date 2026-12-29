@@ -66,12 +66,12 @@ Green parts work today. Dashed yellow parts are planned or only partly built: th
 | Router agent | Labels each message: return, exchange, order status, question or human | Built, step 2 |
 | Q&A agent | The only agent that writes to the customer | Built, step 2. Its reply is checked by code before it is sent |
 | Policy search | Finds the policy passages that answer a question, by meaning and by keyword, then re-orders them with a cross-encoder | Done: hybrid search and reranker, step 3 |
-| Return planner | Collects order, item, condition and reason, then submits a return | Built, step 4. Orders with several items still go to a person |
+| Return and exchange planners | Collect order, item, condition and reason (and, for an exchange, what the customer wants instead), then submit the request | Built, step 4. In an order with several items, it asks which one |
 | Policy rules | Decides on returns, exchanges and approval | Built and tested |
-| Tools | Calls to the store, shipping and Stripe | Written. Returns use the mock store, and Stripe runs in test mode only. Shipping status is not used by the agent yet |
+| Tools | Calls to the store, shipping and Stripe | Written. Returns, exchanges and shipping status use the mock store, and Stripe runs in test mode only |
 | Approval queue | Holds refunds of $50 or more | Built, step 5: a return of $50 or more creates an approval, and a manager's yes pays the refund and tells the customer in their chat |
 | Model interface | One place that knows which model provider is used | Built, with Gemini, Groq and Claude behind it |
-| Tracing and evals | Measures the targets in section 1 | Built: a trace for each reply, and a runner that scores the 20 test conversations. An AI judge for replies is planned, see the [evals design](EVALS_HLD.md) |
+| Tracing and evals | Measures the targets in section 1 | Built: a trace for each reply, and a runner that scores the 20 test conversations. An AI judge scores the replies, see the [evals design](EVALS_HLD.md) |
 
 ## 4. Main flows
 
@@ -116,8 +116,8 @@ A manager may decide hours later, so nothing waits in memory. The return and app
 
 ### The other routes
 
-- **Order status:** check that the customer owns the order, read the live shipping status, explain it. Nothing changes, so no approval is involved.
-- **Exchange:** the same shape as a return, with the exchange rule and no refund.
+- **Order status:** code finds the order number in the customer's messages, checks that they own the order, reads the carrier's live status, and the Q&A agent explains it. No model picks the order. Nothing changes, so no approval is involved. If the carrier does not answer, the reply says so and offers a person.
+- **Exchange:** the same shape as a return, with the exchange rule and no refund. An accepted exchange is saved in `exchange_requests` and gets an RMA. The customer sends the item back, and a person checks stock and sends the new one. An item can be returned or exchanged, not both.
 - **Question:** search the policy and answer from the passage found, such as "do you accept opened items?". The original notes list only four routes, so this is a fifth.
 - **Human:** stop automatic replies, mark the conversation as waiting, and show it to staff. Also used when the router fails.
 
@@ -148,6 +148,7 @@ erDiagram
     orders ||--|{ order_items : contains
     conversations ||--o{ messages : has
     order_items ||--o| return_requests : "returned once"
+    order_items ||--o| exchange_requests : "exchanged once"
     conversations |o--o{ return_requests : "leads to"
     return_requests ||--o| approvals : "may need"
     users |o--o{ approvals : decides

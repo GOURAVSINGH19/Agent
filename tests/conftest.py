@@ -19,7 +19,7 @@ from sqlalchemy import delete, text, update  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 
 from app import clerk  # noqa: E402
-from app.db.models import Approval, ReturnRequest, User  # noqa: E402
+from app.db.models import Approval, ExchangeRequest, ReturnRequest, User  # noqa: E402
 from app.db.roles import set_password  # noqa: E402
 from app.db.seed import seed  # noqa: E402
 from app.db.session import AdminSession  # noqa: E402
@@ -99,6 +99,7 @@ async def shop(database, monkeypatch):
         async with AdminSession() as session:
             await session.execute(delete(Approval))
             await session.execute(delete(ReturnRequest))
+            await session.execute(delete(ExchangeRequest))
             await session.commit()
 
     monkeypatch.setattr(store, "client", client)

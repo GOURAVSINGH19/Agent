@@ -97,11 +97,11 @@ def test_a_missing_groq_key_cannot_judge(monkeypatch):
         judge.get_judge()
 
 
-def test_exchanges_and_handovers_are_not_judged():
+def test_handovers_are_not_judged():
     judged = [case.id for case in CASES.values() if outcomes.judged(case)]
-    assert len(judged) == 16
+    assert len(judged) == 18
     assert "human-asked" not in judged
-    assert "exchange-size" not in judged
+    assert "exchange-size" in judged
 
 
 async def test_one_run_scores_outcomes_and_real_replies(database, shop, capsys):
@@ -110,12 +110,12 @@ async def test_one_run_scores_outcomes_and_real_replies(database, shop, capsys):
         WritingLLM(), FakeEmbedder(), list(CASES.values()), fake
     )
     out = capsys.readouterr().out
-    assert result == (18, 18, 0), out
-    assert replies == ReplyScore(passed=15, total=16, false_replies=1)
+    assert result == (20, 20, 0), out
+    assert replies == ReplyScore(passed=17, total=18, false_replies=1)
     assert "REPLY FAILED return-exactly-50: true" in out
     assert f"reply: {REPLY}" in out
     assert "true: no. true reason" in out
-    assert "15 of 16 replies passed, 1 told the customer something false" in out
+    assert "17 of 18 replies passed, 1 told the customer something false" in out
     # The judge read the real reply and what really happened, not "OK".
     shown = "\n".join(message for _, message in fake.seen)
     assert REPLY in shown
@@ -128,7 +128,7 @@ async def test_a_judge_that_is_down_does_not_spoil_the_outcomes(database, shop, 
     result, replies = await outcomes.score_with_replies(
         WritingLLM(), FakeEmbedder(), list(CASES.values()), fake
     )
-    assert result == (18, 18, 0)
+    assert result == (20, 20, 0)
     assert replies.could_not_run == "rate limit"
     assert "Replies could not be judged: rate limit" in capsys.readouterr().out
 

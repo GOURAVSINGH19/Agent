@@ -105,7 +105,7 @@ The app reads environment variables only and never opens a `.env` file itself. T
 | `LLM_PROVIDER` | Model provider: `gemini` or `groq` | `gemini` |
 | `GEMINI_API_KEY` | Every model call when `LLM_PROVIDER=gemini` | none |
 | `GROQ_API_KEY` | Every model call when `LLM_PROVIDER=groq`, and the AI judge in `evals/` | none |
-| `GEMINI_MODEL` | Changing the Gemini model | `gemini-helium` |
+| `GEMINI_MODEL` | Changing the Gemini model | `gemini-3.5-flash-lite` |
 | `LLM_MODEL` | Changing the Groq model | `openai/gpt-oss-120b` |
 | `JUDGE_MODEL` | Changing the Groq model of the AI judge | `openai/gpt-oss-120b` |
 | `PAYMENTS` | `stripe` sends refunds to Stripe instead of the mock store. Required when `APP_ENV=prod` | `mock` |
@@ -144,7 +144,7 @@ The Gemini free tier may use prompts and responses to improve Google products. D
 - [x] 5. Human approval: a manager's yes pays the refund and tells the customer in their chat. Tests in `tests/test_approvals.py`. The guide chapter is still to write
 - [x] 6. Evals and tracing: `evals/check_outcomes.py` scores `evals/cases.json`, and each reply leaves a trace
 - [ ] 7. Deploy: Clerk sign-in and row-level security are done. Hosting is described in [docs/DEPLOY.md](docs/DEPLOY.md) and not yet tried
-- [ ] 8. Order tracking, then exchanges
+- [x] 8. Order tracking and exchanges: `app/tools/order_status.py`, `app/agents/exchange_planner.py`, `app/tools/exchanges.py`
 
 ## Rules to keep
 

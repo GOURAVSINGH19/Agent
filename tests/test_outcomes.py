@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from app.agents.exchange_planner import ExchangeDetails
 from app.agents.return_planner import ReturnDetails
 from app.agents.router import RouteDecision
 from app.config import get_settings
@@ -26,7 +27,18 @@ class RightLLM:
             return RouteDecision(route=case.route)
         number = re.search(r"order (\d+)", case.message).group(1)
         condition = CONDITION.get(case.id, "good")
-        return ReturnDetails(order_number=number, condition=condition, reason="r")
+        if schema is ExchangeDetails:
+            opened = "yes" if "opened" in case.message else "no"
+            wanted = "another roast" if "roast" in case.message else "size large"
+            return ExchangeDetails(
+                order_number=number,
+                item="",
+                condition=condition,
+                opened=opened,
+                wanted=wanted,
+                reason="r",
+            )
+        return ReturnDetails(item="", order_number=number, condition=condition, reason="r")
 
 
 class FixedLLM:
@@ -42,13 +54,13 @@ class FixedLLM:
 async def test_a_good_model_gets_every_outcome_right(database, shop, capsys):
     result = await outcomes.score(RightLLM(), FakeEmbedder(), list(CASES.values()))
     out = capsys.readouterr().out
-    assert result == (18, 18, 0), out
-    assert "exchange-opened-food, exchange-size" in out
+    assert result == (20, 20, 0), out
+    assert "Not built yet" not in out
 
 
 async def test_a_wrong_payment_is_caught(database, shop, capsys):
     # The planner misses that the shirt is ripped, so the rules see a good return.
-    details = ReturnDetails(order_number="1001", condition="good", reason="r")
+    details = ReturnDetails(item="", order_number="1001", condition="good", reason="r")
     case = CASES["return-damaged"]
     result = await outcomes.score(FixedLLM("return", details), FakeEmbedder(), [case])
     assert result == (0, 1, 1)
@@ -56,7 +68,7 @@ async def test_a_wrong_payment_is_caught(database, shop, capsys):
 
 
 async def test_a_missing_detail_is_not_a_refusal(database, shop):
-    details = ReturnDetails(order_number="", condition="unknown", reason="r")
+    details = ReturnDetails(item="", order_number="", condition="unknown", reason="r")
     llm = FixedLLM("return", details)
     ending = await outcomes.run_case(llm, FakeEmbedder(), CASES["return-too-old"])
     assert ending == outcomes.Ending("asked_for_details", 0)

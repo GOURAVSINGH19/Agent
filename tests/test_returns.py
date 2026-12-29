@@ -26,7 +26,9 @@ async def submit(user_id, order_number, condition="good"):
         conversation = Conversation(store_id=user.store_id, user_id=user.id)
         session.add(conversation)
         await session.commit()
-    details = ReturnDetails(order_number=order_number, condition=condition, reason="not for me")
+    details = ReturnDetails(
+        item="", order_number=order_number, condition=condition, reason="not for me"
+    )
     return await submit_return(user, conversation.id, details, datetime.now(UTC))
 
 
@@ -139,3 +141,23 @@ async def test_a_return_that_waits_for_a_manager_is_never_paid(shop):
         with pytest.raises(ValueError):
             await finish_return(session, http, request)
     assert len(shop) == 0
+
+
+async def test_an_order_with_several_items_asks_which_one(shop):
+    text = await submit(SAM, "1009")
+    assert "Order 1009 has several items: Pen set, Desk organizer" in text
+    assert "want to return" in text
+    assert await saved() == []
+
+
+async def test_the_item_is_picked_from_an_order_with_several(shop):
+    async with AdminSession() as session:
+        user = await session.get_one(User, SAM)
+        conversation = Conversation(store_id=user.store_id, user_id=user.id)
+        session.add(conversation)
+        await session.commit()
+    details = ReturnDetails(order_number="1009", item="pen set", condition="good", reason="r")
+    text = await submit_return(user, conversation.id, details, datetime.now(UTC))
+    [request] = await saved()
+    assert request.item.name == "Pen set"
+    assert "$9.00 for the Pen set was refunded" in text
