@@ -108,6 +108,7 @@ The app reads environment variables only and never opens a `.env` file itself. T
 | `GEMINI_MODEL` | Changing the Gemini model | `gemini-3.5-flash-lite` |
 | `LLM_MODEL` | Changing the Groq model | `openai/gpt-oss-120b` |
 | `JUDGE_MODEL` | Changing the Groq model of the AI judge | `openai/gpt-oss-120b` |
+| `MESSAGES_PER_MINUTE`, `MESSAGES_PER_HOUR` | How many messages one customer may send | `10`, `100` |
 | `PAYMENTS` | `stripe` sends refunds to Stripe instead of the mock store. Required when `APP_ENV=prod` | `mock` |
 | `STRIPE_SECRET_KEY` | `PAYMENTS=stripe`, test keys only; live keys are refused | none |
 | `DATABASE_URL` | Everything: the Neon database, as the `support_app` role | none |

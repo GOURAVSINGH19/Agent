@@ -62,7 +62,7 @@ Green parts work today. Dashed yellow parts are planned or only partly built: th
 | Stores | One row per store, with its return days, refund limit and exchange rules | Built. A settings screen is planned |
 | Web app | Customer chat, manager screens for refunds and waiting chats | Built |
 | API | Sign-in, ownership checks, saving messages, streaming replies | Built. Sign-in is Clerk |
-| Gateway duties | Rate limits, duplicate-message checks, hiding card numbers | Planned, inside the API at first |
+| Gateway duties | Rate limits, duplicate-message checks, hiding card numbers, a monthly token limit per store | Built inside the API (`app/api/limits.py`) |
 | Router agent | Labels each message: return, exchange, order status, question or human | Built, step 2 |
 | Q&A agent | The only agent that writes to the customer | Built, step 2. Its reply is checked by code before it is sent |
 | Policy search | Finds the policy passages that answer a question, by meaning and by keyword, then re-orders them with a cross-encoder | Done: hybrid search and reranker, step 3 |
@@ -216,8 +216,8 @@ The chat page asks for new messages, and stops after a check that finds nothing 
 | Two managers deciding at once | The update only succeeds while the approval is pending |
 | Paying twice | One return per item, and the same idempotency key on every retry |
 | Real money moving by mistake | Only Stripe test keys are accepted |
-| Personal data reaching the model | Planned: send only the fields needed, and hide card numbers first |
-| Flooding or running up model costs | Planned: rate limit per user, and a monthly limit per store |
+| Personal data reaching the model | Card numbers are replaced before a message is saved, so no model, trace or staff screen sees them. The model gets item names, prices, dates and tracking numbers, never names, emails or addresses |
+| Flooding or running up model costs | Each person may send 10 messages a minute and 100 an hour across their chats. The same text again within 10 seconds is refused. A store past its monthly token limit gets a person instead of the model |
 
 Clerk handles sign-in. An account at a store is claimed only by a verified email, and only once.
 

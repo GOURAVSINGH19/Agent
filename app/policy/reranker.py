@@ -1,5 +1,3 @@
-
-
 import asyncio
 from functools import cached_property, lru_cache
 from typing import Protocol
@@ -10,6 +8,8 @@ MODEL = "BAAI/bge-reranker-base"
 
 
 MIN_SCORE = -6.0
+
+
 class Reranker(Protocol):
     async def score(self, question: str, passages: list[str]) -> list[float]:
         """Return how well each passage answers the question, higher is better, in order."""

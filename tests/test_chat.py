@@ -9,7 +9,7 @@ from app.agents.support import ACKNOWLEDGEMENT, HANDOVER, NOT_IN_POLICY, policy_
 from app.api.chat import WAITING
 from app.db.models import Conversation, ConversationStatus, Message, ReplyTrace, Route, Sender
 from app.db.session import AdminSession, store_session
-from app.llm.client import LLMError, add_usage, get_llm
+from app.llm.client import LLMError, add_usage
 from app.main import app
 from app.policy.embeddings import get_embedder
 from app.policy.reranker import MIN_SCORE, get_reranker
@@ -43,33 +43,6 @@ class FakeLLM:
         if self.error:
             raise self.error
         add_usage(self.model, 200, 20)
-
-
-@pytest.fixture
-def use_llm():
-    def _use(llm):
-        app.dependency_overrides[get_llm] = lambda: llm
-        return llm
-
-    yield _use
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def chat(api, login):
-    """Start a chat as one user and return a function that sends messages to it."""
-
-    async def _chat(user_id):
-        headers = await login(user_id)
-        chat_id = (await api.post("/conversations", headers=headers)).json()["id"]
-
-        async def send(content):
-            url = f"/conversations/{chat_id}/messages"
-            return (await api.post(url, headers=headers, json={"content": content})).text
-
-        return chat_id, send
-
-    return _chat
 
 
 async def saved(chat_id):

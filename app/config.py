@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     stripe_secret_key: SecretStr | None = None
     payments: Literal["mock", "stripe"] = "mock"
+    # Customer messages one person may send, across all their chats.
+    messages_per_minute: int = 10
+    messages_per_hour: int = 100
 
     @field_validator("database_url", "database_admin_url")
     @classmethod

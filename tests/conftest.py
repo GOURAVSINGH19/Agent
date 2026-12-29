@@ -6,6 +6,9 @@ import os
 TEST_DATABASE = "support_test"
 SERVER = os.environ.get("TEST_POSTGRES_URL", "postgresql+asyncpg://support:support@127.0.0.1:5434")
 os.environ["APP_ENV"] = "test"
+# Tests send many messages quickly. The rate limit tests lower these again.
+os.environ["MESSAGES_PER_MINUTE"] = "100000"
+os.environ["MESSAGES_PER_HOUR"] = "100000"
 APP_SERVER = SERVER.replace("support:support@", "support_app:support_app@")
 os.environ["DATABASE_URL"] = f"{APP_SERVER}/{TEST_DATABASE}"
 os.environ["DATABASE_ADMIN_URL"] = f"{SERVER}/{TEST_DATABASE}"
@@ -107,3 +110,30 @@ async def shop(database, monkeypatch):
     await forget_returns()
     yield mock_store.refunds
     await forget_returns()
+
+
+@pytest.fixture
+def use_llm():
+    def _use(llm):
+        app.dependency_overrides[get_llm] = lambda: llm
+        return llm
+
+    yield _use
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def chat(api, login):
+    """Start a chat as one user and return a function that sends messages to it."""
+
+    async def _chat(user_id):
+        headers = await login(user_id)
+        chat_id = (await api.post("/conversations", headers=headers)).json()["id"]
+
+        async def send(content):
+            url = f"/conversations/{chat_id}/messages"
+            return (await api.post(url, headers=headers, json={"content": content})).text
+
+        return chat_id, send
+
+    return _chat

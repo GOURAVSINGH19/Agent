@@ -11,8 +11,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.support import ACKNOWLEDGEMENT, Turn, answer
+from app.agents.support import ACKNOWLEDGEMENT, HANDOVER, Turn, answer
 from app.api.auth import CurrentUser, Session
+from app.api.limits import check_duplicate, check_rate, hide_card_numbers, over_token_limit
 from app.api.orders import all_owned_orders
 from app.db.models import (
     Conversation,
@@ -34,6 +35,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/conversations", tags=["chat"])
 
 WAITING = "Your message was added to the chat. A person on our team will reply here."
+OVER_TOKEN_LIMIT = "Monthly token limit reached"
 LIST_LIMIT = 50
 TITLE_LENGTH = 80
 
@@ -153,11 +155,17 @@ async def send_message(
     if conversation is None or conversation.user_id != user.id:
         raise HTTPException(404, "Conversation not found")
 
-    session.add(new_message(conversation, Sender.CUSTOMER, body.content))
+    # Card numbers are removed first, so they are never saved, shown to staff or sent to a model.
+    content = hide_card_numbers(body.content)
+    await check_rate(session, user)
+    await check_duplicate(session, conversation.id, content)
+    session.add(new_message(conversation, Sender.CUSTOMER, content))
     await session.commit()
 
     if conversation.status is not ConversationStatus.ACTIVE:
         return PlainTextResponse(WAITING)
+    if await over_token_limit(session, user.store_id):
+        return await _hand_over_without_model(session, conversation, started)
 
     history = await _load_history(session, conversation)
     orders = await all_owned_orders(session, user)
@@ -166,6 +174,32 @@ async def send_message(
     await session.close()
     reply = _stream_and_save(llm, embedder, reranker, conversation, user, orders, history, started)
     return StreamingResponse(reply, media_type="text/plain")
+
+
+async def _hand_over_without_model(
+    session: AsyncSession, conversation: Conversation, started: float
+) -> Response:
+    """The store used up this month's model tokens, so a person takes the chat."""
+    session.add(new_message(conversation, Sender.AGENT, HANDOVER))
+    conversation.status = ConversationStatus.WAITING_FOR_HUMAN
+    conversation.route = Route.HUMAN
+    session.add(
+        ReplyTrace(
+            store_id=conversation.store_id,
+            conversation_id=conversation.id,
+            route=None,
+            model=None,
+            model_calls=0,
+            input_tokens=0,
+            output_tokens=0,
+            first_text_ms=None,
+            answer_ms=None,
+            total_ms=_ms_since(started),
+            error=OVER_TOKEN_LIMIT,
+        )
+    )
+    await session.commit()
+    return PlainTextResponse(HANDOVER)
 
 
 def new_message(conversation: Conversation, sender: Sender, content: str) -> Message:

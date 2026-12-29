@@ -29,6 +29,9 @@ from app.policy.rules import StorePolicy
 EMBEDDING_DIM = 384
 
 
+MONTHLY_TOKEN_LIMIT = 5_000_000
+
+
 class Base(DeclarativeBase):
     type_annotation_map = {datetime: DateTime(timezone=True)}
 
@@ -94,6 +97,9 @@ class Store(Base):
     no_exchange_once_opened: Mapped[list[str]] = mapped_column(
         ARRAY(String(50)), default=lambda: ["food"]
     )
+    # Model tokens (in and out) the store's chats may use each calendar month. Past it,
+    # new messages go to a person, so model costs cannot run away.
+    monthly_token_limit: Mapped[int] = mapped_column(default=MONTHLY_TOKEN_LIMIT)
 
     @property
     def policy(self) -> StorePolicy:
