@@ -155,3 +155,26 @@ export const dollars = (cents: number) =>
 
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : 'Something went wrong'
+
+/** The numbers behind the goals, for one store. */
+export type Metrics = {
+  since: string
+  chats: number
+  chats_without_a_person: number
+  automation_rate: number | null
+  ratings: number
+  csat: number | null
+  replies: number
+  first_text: { p50_ms: number | null; p95_ms: number | null }
+  answer: { p50_ms: number | null; p95_ms: number | null }
+  outcomes: Record<string, number>
+  tokens_this_month: number
+  monthly_token_limit: number
+}
+
+export const getMetrics = async (auth: Auth): Promise<Metrics> =>
+  (await request('/metrics', auth)).json()
+
+export const rateChat = async (auth: Auth, id: string, rating: number): Promise<void> => {
+  await request(`/conversations/${id}/rating`, auth, { rating })
+}

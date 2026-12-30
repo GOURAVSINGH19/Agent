@@ -23,7 +23,7 @@ Parts marked *planned* are designed here but not built yet.
 | Separation | No store can read or change another store's data |
 | Hand to a person | The customer asks, or the chat turns strongly negative |
 
-The first three are targets and nothing has been measured yet. Elsewhere in this document, 30 days and $50 mean the store's own limits.
+The first three are targets. Managers see them for their own store on the Numbers page (`GET /metrics`), but no real store has used the product yet. Elsewhere in this document, 30 days and $50 mean the store's own limits.
 
 **First, with test stores:** web chat, returns, manager approval. **Before the first real store:** a Shopify connection and Stripe Connect. **Later:** order tracking, exchanges, email, CRM, self-service sign-up and billing.
 
@@ -170,7 +170,7 @@ The store stays the source of truth for orders. Our copy is for ownership checks
 
 `conversations` has a status: active, waiting for a person, or closed.
 
-**Still to add:** a rating for CSAT.
+A customer can rate a chat from 1 to 5 once, saved on `conversations.rating`.
 
 ## 6. API
 
@@ -186,6 +186,8 @@ The store stays the source of truth for orders. Our copy is for ownership checks
 | `GET /waiting-chats` | Manager | Chats in their own store that wait for a person, the longest wait first | Built |
 | `GET /waiting-chats/{id}/messages` | Manager | Read one of those chats | Built |
 | `POST /waiting-chats/{id}/messages` | Manager | Reply to the customer | Built |
+| `POST /conversations/{id}/rating` | Customer | Rate a chat from 1 to 5, once | Built |
+| `GET /metrics` | Manager | Automation, CSAT, response times, outcomes and tokens for their own store | Built |
 | `GET /health` | Monitoring | API and database are up | Built |
 
 The chat page asks for new messages, and stops after a check that finds nothing new. It starts again when the customer comes back to the page or uses it, once they pause for a second and at most once every 30 seconds. That is enough at this size, and a live connection can replace it later without changing the design.
@@ -244,7 +246,7 @@ One reply can need three model calls: router, planner, then Q&A. Three in a row 
 
 An acknowledgement alone could make the numbers look better than the experience. We therefore record two times: **first text** (the target in section 1) and **the actual answer**.
 
-Each reply records its store, route, model, token count, both times, the total time and any error, in `reply_traces`. Tool calls and the outcome are still to add. From that:
+Each reply records its store, route, model, token count, both times, the total time and any error, in `reply_traces`. It also records the steps that ran, such as `router`, `submit_return` and `qa`, and the outcome, such as `refunded` or `declined`. From that:
 
 - **Automation rate:** closed conversations where no person replied or approved, divided by all closed conversations.
 - **CSAT:** a 1 to 5 rating when the conversation closes.

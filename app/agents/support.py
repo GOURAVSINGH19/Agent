@@ -4,7 +4,7 @@ then the Q&A agent."""
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from app.agents import qa
@@ -45,6 +45,41 @@ class Turn:
     error: str | None = None
     # A question that the policy does not seem to answer, so a person takes it.
     not_in_policy: bool = False
+    # What the system did for the message, for the Q&A agent, and the steps that ran.
+    result: str | None = None
+    tools: list[str] = field(default_factory=list)
+
+    @property
+    def outcome(self) -> str:
+        """One word for how the message ended, for traces and the manager's numbers."""
+        if self.error and self.route is Route.HUMAN:
+            return "failed"
+        if self.not_in_policy or self.route is Route.HUMAN:
+            return "handed_off"
+        return outcome_of(self.result or NOTHING_DONE)
+
+
+def outcome_of(result: str) -> str:
+    """Read the outcome from what the tools reported. The texts come from app/tools."""
+    checks = [
+        ("was refunded", "refunded"),
+        ("waiting for a manager", "needs_manager"),
+        ("is approved, but not paid", "approved_unpaid"),
+        ("rejected the refund", "rejected"),
+        ("exchange was accepted", "exchanged"),
+        ("was declined", "declined"),
+        ("not on the customer's account", "not_found"),
+        ("carrier's live status", "status_given"),
+        ("has not shipped yet", "status_given"),
+        ("delivery service did not answer", "carrier_down"),
+        ("Nothing was done yet", "asked_for_details"),
+        ("Ask which order", "asked_for_details"),
+        ("already being", "not_possible"),
+    ]
+    for words, outcome in checks:
+        if words in result:
+            return outcome
+    return "answered"
 
 
 def policy_answers(route: Route, top_score: float | None) -> bool:
@@ -74,21 +109,29 @@ async def answer(
 ) -> AsyncIterator[str]:
     yield ACKNOWLEDGEMENT
     try:
+        turn.tools.append("router")
         turn.route = turn.chosen_route = await choose_route(llm, history)
         if turn.route is not Route.HUMAN:
             now, result = datetime.now(UTC), NOTHING_DONE
             if turn.route in (Route.RETURN, Route.EXCHANGE):
                 if turn.route is Route.RETURN:
+                    turn.tools.append("return_planner")
                     details = await plan_return(llm, orders, history)
+                    turn.tools.append("submit_return")
                     result = await submit_return(user, conversation_id, details, now)
                 else:
+                    turn.tools.append("exchange_planner")
                     wanted = await plan_exchange(llm, orders, history)
+                    turn.tools.append("submit_exchange")
                     result = await submit_exchange(user, conversation_id, wanted, now)
                 # Load the orders again, because the request may have changed them.
                 async with store_session(user.store_id) as session:
                     orders = await all_owned_orders(session, user)
             elif turn.route is Route.ORDER_STATUS:
+                turn.tools.append("order_status")
                 result = await look_up_status(user, orders, history)
+            turn.result = result
+            turn.tools.append("policy_search")
             found = await find_policy(
                 embedder, user.store_id, search_text(history), reranker=reranker
             )
@@ -97,6 +140,7 @@ async def answer(
                 # The whole reply is checked before the customer sees any of it. It is one
                 # to three sentences, and the acknowledgement already went out, so waiting
                 # for it costs little.
+                turn.tools.append("qa")
                 reply = "".join([text async for text in qa.reply(llm, prompt, history)])
                 turn.error = check_reply(reply, turn.route, result, orders)
                 if turn.error:

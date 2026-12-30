@@ -16,6 +16,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     ForeignKeyConstraint,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -187,6 +188,9 @@ class Conversation(Base):
     status: Mapped[ConversationStatus] = mapped_column(
         _enum(ConversationStatus), default=ConversationStatus.ACTIVE, server_default="active"
     )
+    # The customer's 1 to 5 rating of the chat (CSAT), given once.
+    rating: Mapped[int | None] = mapped_column(SmallInteger)
+    rated_at: Mapped[datetime | None]
 
 
 class Message(Base):
@@ -323,3 +327,6 @@ class ReplyTrace(Base):
     total_ms: Mapped[int]
     # Why the chat went to a person, if something broke.
     error: Mapped[str | None] = mapped_column(Text)
+    # What the reply ended with, such as refunded or declined, and the tools it used.
+    outcome: Mapped[str | None] = mapped_column(String(32))
+    tools: Mapped[list[str]] = mapped_column(ARRAY(String(50)), default=list, server_default="{}")

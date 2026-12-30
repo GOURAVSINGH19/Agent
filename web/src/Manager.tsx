@@ -11,16 +11,19 @@ import {
 import { Approvals } from './Approvals'
 import { checkForNews } from './checkForNews'
 import { Icon } from './Icon'
+import { Numbers } from './Numbers'
 import { Shell } from './Shell'
 import { StaffChat, WaitingChats } from './StaffChats'
 
 type Props = { auth: Auth; user: User; onSignOut: () => void }
 
-/** The manager's two pages: refunds to approve, and chats that wait for a person. */
+const TITLES: Record<string, string> = { refunds: 'Refunds', numbers: 'Numbers' }
+
+/** The manager's pages: refunds to approve, chats that wait for a person, and the numbers. */
 export function Manager({ auth, user, onSignOut }: Props) {
   const refunds = useList<Approval>(auth, listApprovals)
   const chats = useList<WaitingChat>(auth, listWaitingChats)
-  const [page, setPage] = useState<'refunds' | 'chats'>('refunds')
+  const [page, setPage] = useState<'refunds' | 'chats' | 'numbers'>('refunds')
   const [open, setOpen] = useState<{ id: string; name: string } | null>(null)
 
   const go = (to: typeof page) => {
@@ -33,7 +36,7 @@ export function Manager({ auth, user, onSignOut }: Props) {
     <Shell
       user={user}
       onSignOut={onSignOut}
-      title={page === 'refunds' ? 'Refunds' : (open?.name ?? 'Chats')}
+      title={TITLES[page] ?? open?.name ?? 'Chats'}
       sidebar={(close) => (
         <nav className="chats" aria-label="Pages">
           <button
@@ -60,6 +63,17 @@ export function Manager({ auth, user, onSignOut }: Props) {
             <span className="ellipsis">Chats</span>
             <Count of={toReply} />
           </button>
+          <button
+            className="row"
+            aria-current={page === 'numbers' ? 'page' : undefined}
+            onClick={() => {
+              go('numbers')
+              close()
+            }}
+          >
+            <Icon name="steps" />
+            <span className="ellipsis">Numbers</span>
+          </button>
         </nav>
       )}
       actions={
@@ -70,7 +84,9 @@ export function Manager({ auth, user, onSignOut }: Props) {
         )
       }
     >
-      {page === 'refunds' ? (
+      {page === 'numbers' ? (
+        <Numbers auth={auth} />
+      ) : page === 'refunds' ? (
         <Approvals
           auth={auth}
           approvals={refunds.items}

@@ -65,6 +65,10 @@ class MessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
 
 
+class RatingIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+
+
 @router.post("", status_code=201)
 async def start_conversation(user: CurrentUser, session: Session) -> ConversationOut:
     conversation = Conversation(store_id=user.store_id, user_id=user.id)
@@ -132,6 +136,26 @@ async def list_messages(
     return await load_messages(session, conversation.id)
 
 
+@router.post("/{conversation_id}/rating", status_code=204)
+async def rate_conversation(
+    conversation_id: uuid.UUID, body: RatingIn, user: CurrentUser, session: Session
+) -> None:
+    """The customer rates a chat from 1 to 5, once. This is the CSAT score."""
+    conversation = await session.get(Conversation, conversation_id)
+    if conversation is None or conversation.user_id != user.id:
+        raise HTTPException(404, "Conversation not found")
+    # The check is part of the update, so two clicks cannot both count.
+    rated = await session.scalar(
+        update(Conversation)
+        .where(Conversation.id == conversation.id, Conversation.rating.is_(None))
+        .values(rating=body.rating, rated_at=func.now())
+        .returning(Conversation.id)
+    )
+    if rated is None:
+        raise HTTPException(409, "This chat was already rated")
+    await session.commit()
+
+
 async def load_messages(session: AsyncSession, conversation_id: uuid.UUID) -> list[MessageOut]:
     rows = await session.scalars(
         select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
@@ -196,6 +220,8 @@ async def _hand_over_without_model(
             answer_ms=None,
             total_ms=_ms_since(started),
             error=OVER_TOKEN_LIMIT,
+            outcome="handed_off",
+            tools=[],
         )
     )
     await session.commit()
@@ -263,6 +289,8 @@ async def _stream_and_save(
         answer_ms=answer_ms,
         total_ms=total_ms,
         error=turn.error,
+        outcome=turn.outcome,
+        tools=turn.tools,
     )
     try:
         async with store_session(conversation.store_id) as session:

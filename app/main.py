@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api import approvals, auth, chat, orders, traces, waiting_chats
+from app.api import approvals, auth, chat, metrics, orders, traces, waiting_chats
 from app.api.auth import Session
 from app.config import get_settings
 from app.db.session import check_role_is_restricted, engine
@@ -25,7 +25,7 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type", "X-Store"],
 )
-for module in (auth, orders, chat, approvals, traces, waiting_chats):
+for module in (auth, orders, chat, approvals, traces, waiting_chats, metrics):
     app.include_router(module.router)
 
 
