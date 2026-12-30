@@ -1,5 +1,6 @@
 """Submits a return: the rules decide, the database remembers, then the tools act."""
 
+import argparse
 import asyncio
 import logging
 import uuid
@@ -146,7 +147,11 @@ async def finish_return(
         await session.commit()
 
     request.stripe_refund_id = await payments.refund(
-        http, item.order, amount_cents=request.refund_cents, idempotency_key=key
+        http,
+        item.order,
+        amount_cents=request.refund_cents,
+        idempotency_key=key,
+        first_tried_at=request.created_at,
     )
     request.status = ReturnStatus.REFUNDED
     await session.commit()
@@ -255,11 +260,20 @@ async def finish_approved_returns() -> tuple[int, int]:
     return paid, failed
 
 
-async def main() -> None:
-    paid, failed = await finish_approved_returns()
-    await engine.dispose()
-    print(f"Paid {paid} returns, {failed} failed")
+async def main(every_minutes: float | None = None) -> None:
+    """Pay what is owed once, or again every few minutes until stopped."""
+    try:
+        while True:
+            paid, failed = await finish_approved_returns()
+            print(f"Paid {paid} returns, {failed} failed", flush=True)
+            if every_minutes is None:
+                return
+            await asyncio.sleep(every_minutes * 60)
+    finally:
+        await engine.dispose()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description="Pay approved returns that are not paid yet.")
+    parser.add_argument("--every", type=float, metavar="MINUTES", help="keep running")
+    asyncio.run(main(parser.parse_args().every))

@@ -17,5 +17,18 @@ services:
       timeout: 3s
       retries: 30
 
+  # Pays approved refunds that failed, every 5 minutes. Start it with
+  # `docker compose --profile jobs up -d retry`. It reads the same .env as the API.
+  retry:
+    profiles: ["jobs"]
+    build: .
+    command: ["python", "-m", "app.tools.returns", "--every", "5"]
+    env_file: .env
+    environment:
+      MOCK_STORE_URL: http://host.docker.internal:8001
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
 volumes:
   db-data:

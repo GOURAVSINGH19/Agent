@@ -12,18 +12,23 @@ import { Approvals } from './Approvals'
 import { checkForNews } from './checkForNews'
 import { Icon } from './Icon'
 import { Numbers } from './Numbers'
+import { Settings } from './Settings'
 import { Shell } from './Shell'
 import { StaffChat, WaitingChats } from './StaffChats'
 
 type Props = { auth: Auth; user: User; onSignOut: () => void }
 
-const TITLES: Record<string, string> = { refunds: 'Refunds', numbers: 'Numbers' }
+const TITLES: Record<string, string> = {
+  refunds: 'Refunds',
+  numbers: 'Numbers',
+  settings: 'Settings',
+}
 
 /** The manager's pages: refunds to approve, chats that wait for a person, and the numbers. */
 export function Manager({ auth, user, onSignOut }: Props) {
   const refunds = useList<Approval>(auth, listApprovals)
   const chats = useList<WaitingChat>(auth, listWaitingChats)
-  const [page, setPage] = useState<'refunds' | 'chats' | 'numbers'>('refunds')
+  const [page, setPage] = useState<'refunds' | 'chats' | 'numbers' | 'settings'>('refunds')
   const [open, setOpen] = useState<{ id: string; name: string } | null>(null)
 
   const go = (to: typeof page) => {
@@ -75,6 +80,17 @@ export function Manager({ auth, user, onSignOut }: Props) {
             <Icon name="steps" />
             <span className="ellipsis">Numbers</span>
           </button>
+          <button
+            className="row"
+            aria-current={page === 'settings' ? 'page' : undefined}
+            onClick={() => {
+              go('settings')
+              close()
+            }}
+          >
+            <Icon name="document" />
+            <span className="ellipsis">Settings</span>
+          </button>
         </nav>
       )}
       actions={
@@ -85,7 +101,9 @@ export function Manager({ auth, user, onSignOut }: Props) {
         )
       }
     >
-      {page === 'numbers' ? (
+      {page === 'settings' ? (
+        <Settings auth={auth} />
+      ) : page === 'numbers' ? (
         <Numbers auth={auth} />
       ) : page === 'refunds' ? (
         <Approvals

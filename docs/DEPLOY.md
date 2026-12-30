@@ -74,7 +74,7 @@ Build the `Dockerfile` on any container host. Set:
 | `STRIPE_SECRET_KEY` | a test key |
 | `LLM_PROVIDER` | `gemini` (default) or `groq` |
 | `GEMINI_API_KEY` | the model key when using Gemini |
-| `GEMINI_MODEL` | optional Gemini model; defaults to `gemini-helium` |
+| `GEMINI_MODEL` | optional Gemini model; defaults to `gemini-3.5-flash-lite` |
 | `GROQ_API_KEY` | the model key when using Groq |
 | `LLM_MODEL` | optional Groq model; defaults to `openai/gpt-oss-120b` |
 | `MOCK_STORE_URL` | the mock store's address |
@@ -85,13 +85,18 @@ host's private network.
 
 The health check path is `/health`.
 
-Run this every few minutes as a scheduled job, to pay approved refunds that failed:
+Run the retry job as a second, always-on service from the same image, to pay approved refunds
+that failed. It checks every 5 minutes:
 
 ```
-python -m app.tools.returns
+python -m app.tools.returns --every 5
 ```
 
-It needs the same variables as the API.
+It needs the same variables as the API. Without `--every` it runs once, for a host's own
+scheduler (cron). Locally, `docker compose --profile jobs up -d retry` runs it.
+
+With Stripe, a retry more than 23 hours after the return was saved first looks for a refund
+with the return's key in its metadata, because Stripe forgets idempotency keys after 24 hours.
 
 ## 5. The web app
 

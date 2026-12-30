@@ -59,7 +59,7 @@ Green parts work today. Dashed yellow parts are planned or only partly built: th
 
 | Component | Job | State |
 |---|---|---|
-| Stores | One row per store, with its return days, refund limit and exchange rules | Built. A settings screen is planned |
+| Stores | One row per store, with its return days, refund limit and exchange rules | Built, with a Settings screen for managers |
 | Web app | Customer chat, manager screens for refunds and waiting chats | Built |
 | API | Sign-in, ownership checks, saving messages, streaming replies | Built. Sign-in is Clerk |
 | Gateway duties | Rate limits, duplicate-message checks, hiding card numbers, a monthly token limit per store | Built inside the API (`app/api/limits.py`) |
@@ -191,6 +191,8 @@ A customer can rate a chat from 1 to 5 once, saved on `conversations.rating`.
 | `GET /conversations/wait-time` | Customer | Half of the store's recent first replies came within this time; none with fewer than 5 | Built |
 | `POST /conversations/{id}/rating` | Customer | Rate a chat from 1 to 5, once | Built |
 | `GET /metrics` | Manager | Automation, CSAT, response times, outcomes and tokens for their own store | Built |
+| `GET /store/settings`, `PUT /store/settings` | Manager | Read and change the store's limits; refused when the policy text disagrees | Built |
+| `GET /store/managers`, `POST /store/managers` | Manager | List the store's managers, and add one by email | Built |
 | `GET /health` | Monitoring | API and database are up | Built |
 
 The chat page asks for new messages, and stops after a check that finds nothing new. It starts again when the customer comes back to the page or uses it, once they pause for a second and at most once every 30 seconds. That is enough at this size, and a live connection can replace it later without changing the design.
@@ -237,7 +239,7 @@ Clerk handles sign-in. An account at a store is claimed only by a verified email
 | Stripe times out | Treat the result as unknown and retry with the same key |
 | The customer closes the page mid-reply | A saved return continues. The result is there when they come back |
 
-Stripe can forget an idempotency key after 24 hours. For older retries, the job must first ask Stripe whether the refund already exists, so each refund should carry the return's id in its metadata.
+Stripe can forget an idempotency key after 24 hours. Each refund carries the return's key in its metadata, and a retry more than 23 hours after the return was saved first asks Stripe for a refund with that key. The job (`python -m app.tools.returns --every 5`) runs as its own always-on service.
 
 ## 10. Speed and measurement
 
@@ -273,13 +275,13 @@ The API keeps no conversation in memory, so more copies can be added in a busy s
 
 ## 12. Adding a real store
 
-All planned. The first few stores can be set up by hand, and sign-up can become self-service later.
+Steps 4 and 5 are built; the rest are planned. The first few stores can be set up by hand, and sign-up can become self-service later.
 
-1. Create the store with its name and limits.
+1. Create the store with its name and limits. Managers then change the limits on their Settings screen.
 2. Connect its Shopify shop, so orders can be read and returns created.
 3. Connect its Stripe account through Stripe Connect. Refunds then come from the store's own account, and we never hold its money.
-4. Load its policy text and check it against the store's limits, so the agent never says 30 days while the rule says 14.
-5. Invite its managers.
+4. Load its policy text and check it against the store's limits, so the agent never says 30 days while the rule says 14. Built: `app/policy/check.py` reads the days in "Returns" and the amounts in "Refunds". Loading the policies stops on a mismatch, and a settings change that disagrees with the policy is refused.
+5. Invite its managers. Built: a manager adds a name and email; the person joins by signing in with that verified email.
 6. Put the chat on its website. A customer has to prove who they are before seeing an order, for example with the store's own customer login.
 
 The per-reply records in section 10 are kept per store, which is what billing will need.

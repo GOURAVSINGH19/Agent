@@ -28,7 +28,12 @@ const BASE = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000'
 /** How to prove who is asking: a fresh Clerk token each time, and the store they are at. */
 export type Auth = { getToken: () => Promise<string | null>; store: string }
 
-async function request(path: string, auth: Auth, body?: unknown): Promise<Response> {
+async function request(
+  path: string,
+  auth: Auth,
+  body?: unknown,
+  method?: 'PUT',
+): Promise<Response> {
   // Clerk's tokens live about a minute, so ask for one with every request.
   const headers: Record<string, string> = {
     Authorization: `Bearer ${await auth.getToken()}`,
@@ -39,7 +44,7 @@ async function request(path: string, auth: Auth, body?: unknown): Promise<Respon
   let response: Response
   try {
     response = await fetch(BASE + path, {
-      method: body === undefined ? 'GET' : 'POST',
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     })
@@ -188,4 +193,29 @@ export const getMetrics = async (auth: Auth): Promise<Metrics> =>
 
 export const rateChat = async (auth: Auth, id: string, rating: number): Promise<void> => {
   await request(`/conversations/${id}/rating`, auth, { rating })
+}
+
+/** The limits the rules use. The policy text must say the same. */
+export type StoreSettings = {
+  name: string
+  return_window_days: number
+  auto_refund_limit_cents: number
+  no_exchange_once_opened: string[]
+}
+
+export const getSettings = async (auth: Auth): Promise<StoreSettings> =>
+  (await request('/store/settings', auth)).json()
+
+export const saveSettings = async (
+  auth: Auth,
+  settings: Omit<StoreSettings, 'name'>,
+): Promise<StoreSettings> => (await request('/store/settings', auth, settings, 'PUT')).json()
+
+export type TeamMember = { email: string; name: string; joined: boolean }
+
+export const listManagers = async (auth: Auth): Promise<TeamMember[]> =>
+  (await request('/store/managers', auth)).json()
+
+export const inviteManager = async (auth: Auth, email: string, name: string): Promise<void> => {
+  await request('/store/managers', auth, { email, name })
 }

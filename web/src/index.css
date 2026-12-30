@@ -322,3 +322,15 @@ summary .badge { flex-shrink: 0; margin: 0; }
 .rating { display: grid; justify-items: center; gap: 8px; padding: 12px 0 16px; text-align: center; }
 .rating .actions button { min-width: 44px; }
 .closed-note { padding: 16px 0; text-align: center; }
+
+.settings { display: grid; gap: 14px; padding: 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); }
+.settings form { display: grid; gap: 14px; }
+.settings label { display: grid; gap: 6px; }
+.settings label.check { display: flex; align-items: center; gap: 8px; }
+.settings input:not([type='checkbox']) {
+  font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: transparent; color: inherit; max-width: 360px;
+}
+.settings fieldset { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
+.settings legend { margin-bottom: 6px; }
+.settings li { display: flex; align-items: center; gap: 16px; }

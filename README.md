@@ -23,6 +23,9 @@ uv run --env-file .env python -m app.policy.index
 npm --prefix web install
 ```
 
+`app.policy.index` stops if a policy text names other limits than its store's settings, such as
+30 days when the store allows 14.
+
 Sign-in uses [Clerk](https://clerk.com). Create a free development application with email sign-in, then:
 
 - put `CLERK_ISSUER` (its Frontend API URL) and `CLERK_SECRET_KEY` in `.env`

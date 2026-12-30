@@ -64,7 +64,13 @@ async def test_another_stores_rows_cannot_be_changed(database):
     "statement",
     [
         "UPDATE users SET role = 'manager'",
-        "UPDATE stores SET auto_refund_limit_cents = 999999",
+        # Managers change the limits through the API, but never a store's name, address or
+        # token limit, and never sign someone in by hand.
+        "UPDATE stores SET slug = 'taken'",
+        "UPDATE stores SET monthly_token_limit = 999999999",
+        "INSERT INTO users (store_id, email, name, role, clerk_user_id)"
+        " VALUES (1, 'x@y.z', 'X', 'manager', 'user_x')",
+        "DELETE FROM users",
         "DELETE FROM return_requests",
     ],
 )
@@ -155,3 +161,12 @@ def test_there_is_no_default_database(monkeypatch):
     monkeypatch.delenv("DATABASE_URL")
     with pytest.raises(ValueError, match="database_url"):
         Settings()
+
+
+async def test_limits_changed_in_one_store_never_reach_another(database):
+    async with store_session(HARBOR) as session:
+        changed = await session.execute(
+            text("UPDATE stores SET return_window_days = return_window_days WHERE id = :pine"),
+            {"pine": PINE},
+        )
+        assert changed.rowcount == 0
