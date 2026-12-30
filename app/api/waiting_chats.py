@@ -1,6 +1,6 @@
 """Managers read and answer the chats of their own store that are waiting for a person.
 
-A chat stays here after a reply, because the agent does not answer in it again.
+A chat stays here after a reply until a manager closes it or gives it back to the agent.
 """
 
 import uuid
@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, update
 
 from app.api.auth import CurrentManager, Session
 from app.api.chat import MessageOut, load_messages, new_message
@@ -18,6 +18,11 @@ from app.db.models import Conversation, ConversationStatus, Message, Sender, Use
 router = APIRouter(prefix="/waiting-chats", tags=["waiting chats"])
 
 LIST_LIMIT = 100
+CLOSED_NOTE = (
+    "Our team closed this chat. If you need anything else, start a new chat. "
+    "We would love to know how we did."
+)
+HANDED_BACK_NOTE = "The AI assistant will answer your next message here again."
 PREVIEW_LENGTH = 200
 
 
@@ -109,3 +114,38 @@ async def reply(chat: OpenChat, body: ReplyIn, session: Session) -> MessageOut:
     session.add(new_message(chat, Sender.HUMAN, body.content))
     await session.commit()
     return MessageOut(sender=Sender.HUMAN, content=body.content)
+
+
+class StatusOut(BaseModel):
+    status: ConversationStatus
+
+
+async def _move(chat: Conversation, session: Session, to: ConversationStatus, note: str) -> None:
+    """Tell the customer in their chat, and move it on, only if it still waits for a person."""
+    moved = await session.scalar(
+        update(Conversation)
+        .where(
+            Conversation.id == chat.id,
+            Conversation.status == ConversationStatus.WAITING_FOR_HUMAN,
+        )
+        .values(status=to)
+        .returning(Conversation.id)
+    )
+    if moved is None:  # another manager was quicker
+        raise HTTPException(409, "This chat was already closed or given back")
+    session.add(new_message(chat, Sender.AGENT, note))
+    await session.commit()
+
+
+@router.post("/{conversation_id}/close")
+async def close_chat(chat: OpenChat, session: Session) -> StatusOut:
+    """The case is done. The customer can rate the chat and start a new one."""
+    await _move(chat, session, ConversationStatus.CLOSED, CLOSED_NOTE)
+    return StatusOut(status=ConversationStatus.CLOSED)
+
+
+@router.post("/{conversation_id}/hand-back")
+async def hand_back(chat: OpenChat, session: Session) -> StatusOut:
+    """The agent answers the customer's next message again."""
+    await _move(chat, session, ConversationStatus.ACTIVE, HANDED_BACK_NOTE)
+    return StatusOut(status=ConversationStatus.ACTIVE)

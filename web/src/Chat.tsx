@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { errorText, listOrders, type Auth, type Order, type User } from './api'
+import {
+  errorText,
+  getWaitTime,
+  listOrders,
+  rateChat,
+  type Auth,
+  type Order,
+  type User,
+  type WaitTime,
+} from './api'
 import { ChatList } from './ChatList'
 import { Composer } from './Composer'
 import { Conversation } from './Conversation'
@@ -35,6 +44,13 @@ export function Chat({ auth, user, onSignOut }: { auth: Auth; user: User; onSign
   const empty = !chat.loading && chat.messages.length === 0 && !chat.live
   const title = chat.chats?.find((c) => c.id === chat.activeId)?.title
   const error = chat.error || ordersError
+  const closed = chat.status === 'closed'
+
+  const [wait, setWait] = useState<WaitTime | null>(null)
+  useEffect(() => {
+    if (chat.status !== 'waiting_for_human') return
+    getWaitTime(auth).then(setWait, () => setWait(null))
+  }, [auth, chat.status, chat.activeId])
 
   function openChat(id: string | null) {
     setShowTraces(false)
@@ -59,7 +75,21 @@ export function Chat({ auth, user, onSignOut }: { auth: Auth; user: User; onSign
     if (!(await chat.send(content))) setDraft((current) => current || content)
   }
 
-  const composer = (
+  const composer = closed ? (
+    <>
+      {error && <p role="alert">{error}</p>}
+      {chat.activeId && !chat.rated ? (
+        <Rating
+          onRate={async (rating) => {
+            await rateChat(auth, chat.activeId!, rating)
+            await chat.refresh()
+          }}
+        />
+      ) : (
+        <p className="note closed-note">This chat is closed. Start a new chat for anything else.</p>
+      )}
+    </>
+  ) : (
     <>
       {error && <p role="alert">{error}</p>}
       <Composer
@@ -124,6 +154,7 @@ export function Chat({ auth, user, onSignOut }: { auth: Auth; user: User; onSign
                 messages={chat.messages}
                 live={chat.live}
                 status={chat.status}
+                wait={wait}
               />
             )}
             <div className="column dock">
@@ -181,6 +212,41 @@ function Suggestions({ orders, onPick }: { orders: Order[]; onPick: (text: strin
           {label}
         </button>
       ))}
+    </div>
+  )
+}
+
+/** Asks the customer to rate a closed chat from 1 to 5. */
+function Rating({ onRate }: { onRate: (rating: number) => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return (
+    <div className="rating">
+      <p>How did we do in this chat?</p>
+      <div className="actions" role="group" aria-label="Rate this chat from 1 to 5">
+        {[1, 2, 3, 4, 5].map((score) => (
+          <button
+            key={score}
+            className="outline"
+            disabled={busy}
+            aria-label={`${score} out of 5`}
+            onClick={async () => {
+              setBusy(true)
+              setError('')
+              try {
+                await onRate(score)
+              } catch (e) {
+                setError(errorText(e))
+                setBusy(false)
+              }
+            }}
+          >
+            {score}
+          </button>
+        ))}
+      </div>
+      <p className="note">1 is poor, 5 is great.</p>
+      {error && <p role="alert">{error}</p>}
     </div>
   )
 }

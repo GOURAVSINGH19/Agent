@@ -1,7 +1,7 @@
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from time import perf_counter
 from typing import Annotated
 
@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/conversations", tags=["chat"])
 
 WAITING = "Your message was added to the chat. A person on our team will reply here."
+CLOSED = "This chat is closed. Please start a new chat."
 OVER_TOKEN_LIMIT = "Monthly token limit reached"
 LIST_LIMIT = 50
 TITLE_LENGTH = 80
@@ -48,6 +49,7 @@ class ConversationSummary(BaseModel):
     id: uuid.UUID
     title: str
     status: ConversationStatus
+    rated: bool
     updated_at: datetime
 
 
@@ -97,6 +99,7 @@ async def list_conversations(user: CurrentUser, session: Session) -> list[Conver
             Conversation.id,
             func.left(Message.content, TITLE_LENGTH).label("title"),
             Conversation.status,
+            Conversation.rating.is_not(None).label("rated"),
             ends.c.updated_at,
         )
         .join(ends, ends.c.conversation_id == Conversation.id)
@@ -105,6 +108,66 @@ async def list_conversations(user: CurrentUser, session: Session) -> list[Conver
         .limit(LIST_LIMIT)
     )
     return [ConversationSummary.model_validate(row, from_attributes=True) for row in rows]
+
+
+class WaitTime(BaseModel):
+    # How long half of the chats handed to a person waited for the first reply, lately.
+    # None when there are too few to say, so the screen never makes up a time.
+    typical_minutes: int | None
+    # Chats of the store that wait for a reply right now.
+    chats_waiting: int
+
+
+WAIT_DAYS = 14
+WAIT_MIN_CHATS = 5
+
+
+@router.get("/wait-time")
+async def wait_time(user: CurrentUser, session: Session) -> WaitTime:
+    """An honest guess of the wait for a person, from this store's own recent replies."""
+    since = datetime.now(UTC) - timedelta(days=WAIT_DAYS)
+    first_reply = (
+        select(
+            Message.conversation_id,
+            func.min(Message.created_at).label("replied_at"),
+        )
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Conversation.store_id == user.store_id,
+            Message.sender == Sender.HUMAN,
+            Message.created_at >= since,
+        )
+        .group_by(Message.conversation_id)
+        .subquery()
+    )
+    # The customer's last message before the first reply is when the wait began.
+    asked = (
+        select(func.max(Message.created_at))
+        .where(
+            Message.conversation_id == first_reply.c.conversation_id,
+            Message.sender == Sender.CUSTOMER,
+            Message.created_at < first_reply.c.replied_at,
+        )
+        .scalar_subquery()
+    )
+    waited = func.extract("epoch", first_reply.c.replied_at - asked)
+    count, median = (
+        await session.execute(
+            select(func.count(waited), func.percentile_cont(0.5).within_group(waited)).select_from(
+                first_reply
+            )
+        )
+    ).one()
+    waiting = await session.scalar(
+        select(func.count()).where(
+            Conversation.store_id == user.store_id,
+            Conversation.status == ConversationStatus.WAITING_FOR_HUMAN,
+        )
+    )
+    typical = None
+    if count >= WAIT_MIN_CHATS and median is not None:
+        typical = max(1, round(float(median) / 60))
+    return WaitTime(typical_minutes=typical, chats_waiting=waiting or 0)
 
 
 @router.get("/latest")
@@ -178,6 +241,9 @@ async def send_message(
     conversation = await session.get(Conversation, conversation_id)
     if conversation is None or conversation.user_id != user.id:
         raise HTTPException(404, "Conversation not found")
+
+    if conversation.status is ConversationStatus.CLOSED:
+        raise HTTPException(409, CLOSED)
 
     # Card numbers are removed first, so they are never saved, shown to staff or sent to a model.
     content = hide_card_numbers(body.content)

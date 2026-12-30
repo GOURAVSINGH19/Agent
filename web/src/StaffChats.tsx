@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   errorText,
   listWaitingMessages,
+  moveChat,
   replyToChat,
   type Auth,
   type SavedMessage,
@@ -32,6 +33,7 @@ export function WaitingChats({ chats, error, onOpen }: ListProps) {
           </p>
         </div>
         {error && <p role="alert">{error}</p>}
+        <AlertsButton />
         {!chats && !error && <p className="note">Loading…</p>}
         {chats?.length === 0 && <p className="empty">Nothing is waiting.</p>}
         <ul>
@@ -68,10 +70,10 @@ export function WaitingChats({ chats, error, onOpen }: ListProps) {
   )
 }
 
-type ChatProps = { auth: Auth; id: string; onChange: () => void }
+type ChatProps = { auth: Auth; id: string; onChange: () => void; onDone: () => void }
 
-/** One chat, with a box to answer the customer. */
-export function StaffChat({ auth, id, onChange }: ChatProps) {
+/** One chat, with a box to answer the customer, and buttons to close it or give it back. */
+export function StaffChat({ auth, id, onChange, onDone }: ChatProps) {
   const [messages, setMessages] = useState<SavedMessage[] | null>(null)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
@@ -114,6 +116,20 @@ export function StaffChat({ auth, id, onChange }: ChatProps) {
     onChange()
   }
 
+  async function move(to: 'close' | 'hand-back') {
+    setSending(true)
+    setError('')
+    try {
+      await moveChat(auth, id, to)
+    } catch (e) {
+      setError(errorText(e))
+      setSending(false)
+      return
+    }
+    onChange()
+    onDone()
+  }
+
   return (
     <div className="workspace">
       <main className="chat">
@@ -134,11 +150,36 @@ export function StaffChat({ auth, id, onChange }: ChatProps) {
             busy={sending || !messages}
             placeholder="Reply to the customer…"
           />
+          <div className="actions">
+            <button className="secondary" disabled={sending} onClick={() => move('hand-back')}>
+              Give back to the AI agent
+            </button>
+            <button className="secondary" disabled={sending} onClick={() => move('close')}>
+              Close chat
+            </button>
+          </div>
           <p className="note fine-print">
             The customer sees your reply in their chat, from “Support team”.
           </p>
         </div>
       </main>
     </div>
+  )
+}
+
+
+/** Asks once for desktop alerts, so a manager hears about a waiting customer. */
+function AlertsButton() {
+  const [asked, setAsked] = useState(
+    () => !('Notification' in window) || Notification.permission !== 'default',
+  )
+  if (asked) return null
+  return (
+    <button
+      className="outline"
+      onClick={() => Notification.requestPermission().finally(() => setAsked(true))}
+    >
+      Alert me when a customer is waiting
+    </button>
   )
 }

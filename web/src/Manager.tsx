@@ -31,6 +31,7 @@ export function Manager({ auth, user, onSignOut }: Props) {
     setOpen(null)
   }
   const toReply = chats.items?.filter((chat) => chat.needs_reply).length ?? 0
+  useWaitingAlert(toReply)
 
   return (
     <Shell
@@ -94,7 +95,13 @@ export function Manager({ auth, user, onSignOut }: Props) {
           reload={refunds.load}
         />
       ) : open ? (
-        <StaffChat key={open.id} auth={auth} id={open.id} onChange={chats.load} />
+        <StaffChat
+          key={open.id}
+          auth={auth}
+          id={open.id}
+          onChange={chats.load}
+          onDone={() => setOpen(null)}
+        />
       ) : (
         <WaitingChats
           chats={chats.items}
@@ -141,4 +148,19 @@ function useList<T>(auth: Auth, fetchList: (auth: Auth) => Promise<T[]>) {
   }, [load])
 
   return { items, error, load }
+}
+
+/** Shows the number of chats to answer in the tab title, and alerts when it goes up. */
+function useWaitingAlert(toReply: number) {
+  const before = useRef(toReply)
+  useEffect(() => {
+    document.title = toReply > 0 ? `(${toReply}) Support` : 'Support'
+    const more = toReply > before.current
+    before.current = toReply
+    if (more && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification('A customer is waiting for a person', {
+        body: `${toReply} chat${toReply === 1 ? '' : 's'} to answer`,
+      })
+    }
+  }, [toReply])
 }

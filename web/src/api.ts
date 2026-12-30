@@ -86,8 +86,14 @@ export type ChatSummary = {
   id: string
   title: string
   status: 'active' | 'waiting_for_human' | 'closed'
+  rated: boolean
   updated_at: string
 }
+
+export type WaitTime = { typical_minutes: number | null; chats_waiting: number }
+
+export const getWaitTime = async (auth: Auth): Promise<WaitTime> =>
+  (await request('/conversations/wait-time', auth)).json()
 
 export const listChats = async (auth: Auth): Promise<ChatSummary[]> =>
   (await request('/conversations', auth)).json()
@@ -148,6 +154,11 @@ export const listWaitingMessages = async (auth: Auth, id: string): Promise<Saved
 
 export const replyToChat = async (auth: Auth, id: string, content: string): Promise<void> => {
   await request(`/waiting-chats/${id}/messages`, auth, { content })
+}
+
+/** Ends a waiting chat, or gives it back to the AI agent. */
+export const moveChat = async (auth: Auth, id: string, to: 'close' | 'hand-back'): Promise<void> => {
+  await request(`/waiting-chats/${id}/${to}`, auth, {})
 }
 
 export const dollars = (cents: number) =>

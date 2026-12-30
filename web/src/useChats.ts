@@ -204,6 +204,8 @@ export function useChats(auth: Auth, onActivity: () => void) {
     messages: already ? saved.slice(0, -1) : saved,
     live: reply,
     status: chats?.find((chat) => chat.id === activeId)?.status ?? 'active',
+    rated: chats?.find((chat) => chat.id === activeId)?.rated ?? false,
+    refresh: refreshChats,
     loading,
     error,
     open,

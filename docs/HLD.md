@@ -168,7 +168,7 @@ Every table carries a `store_id`, and links between tables include it. An order 
 
 The store stays the source of truth for orders. Our copy is for ownership checks and quick reads, so a real Shopify connection will need syncing.
 
-`conversations` has a status: active, waiting for a person, or closed.
+`conversations` has a status: active, waiting for a person, or closed. A manager closes a waiting chat when the case is done, or gives it back so the agent answers again. A closed chat takes no new messages; the customer is asked to rate it and can start a new one.
 
 A customer can rate a chat from 1 to 5 once, saved on `conversations.rating`.
 
@@ -186,6 +186,9 @@ A customer can rate a chat from 1 to 5 once, saved on `conversations.rating`.
 | `GET /waiting-chats` | Manager | Chats in their own store that wait for a person, the longest wait first | Built |
 | `GET /waiting-chats/{id}/messages` | Manager | Read one of those chats | Built |
 | `POST /waiting-chats/{id}/messages` | Manager | Reply to the customer | Built |
+| `POST /waiting-chats/{id}/close` | Manager | End the chat; the customer can rate it | Built |
+| `POST /waiting-chats/{id}/hand-back` | Manager | Give the chat back to the agent | Built |
+| `GET /conversations/wait-time` | Customer | Half of the store's recent first replies came within this time; none with fewer than 5 | Built |
 | `POST /conversations/{id}/rating` | Customer | Rate a chat from 1 to 5, once | Built |
 | `GET /metrics` | Manager | Automation, CSAT, response times, outcomes and tokens for their own store | Built |
 | `GET /health` | Monitoring | API and database are up | Built |
@@ -248,7 +251,7 @@ An acknowledgement alone could make the numbers look better than the experience.
 
 Each reply records its store, route, model, token count, both times, the total time and any error, in `reply_traces`. It also records the steps that ran, such as `router`, `submit_return` and `qa`, and the outcome, such as `refunded` or `declined`. From that:
 
-- **Automation rate:** closed conversations where no person replied or approved, divided by all closed conversations.
+- **Automation rate:** answered conversations where no person replied or approved a refund and none waits for a person, divided by all answered conversations.
 - **CSAT:** a 1 to 5 rating when the conversation closes.
 - **Routing accuracy:** correct routes on the test conversations.
 
@@ -286,7 +289,7 @@ The per-reply records in section 10 are kept per store, which is what billing wi
 1. **When is the refund paid?** The rules refund small returns at once, before the item is back. The condition is also only what the customer says. A limit on automatic refunds per customer would reduce abuse.
 2. **How busy is peak season?** Messages per second, across all stores, decides the model rate limit and the number of API copies.
 3. **What happens after a manager rejects?** Today an item can have only one return request, so a customer cannot ask again.
-4. **When is the "human" route answered?** A store's managers reply on their Chats page, but nothing notifies them yet, and a chat cannot be closed or given back to the agent. Outside working hours the customer needs an honest waiting time.
+4. **When is the "human" route answered?** Managers reply on their Chats page, can close a chat or give it back, and get a browser alert while the page is open. The customer sees the store's real recent waiting time, or is told it is not known. Email or phone alerts for managers who are away, and working hours, are still open.
 5. **How long are chats kept?** They contain personal data, so there should be a deletion rule.
 6. **Who are the first stores?** One or two real brands willing to test this would settle most questions here, including which shop platform to connect first.
 7. **How will stores pay?** A monthly fee, a price per conversation, or both. Model cost per conversation has to be measured first.

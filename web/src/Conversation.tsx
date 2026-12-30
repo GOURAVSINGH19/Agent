@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import type { ChatSummary, SavedMessage } from './api'
+import type { ChatSummary, SavedMessage, WaitTime } from './api'
 import { Icon } from './Icon'
 
 /** The server sends this line first, before it has an answer. It is not part of the reply. */
@@ -9,11 +9,13 @@ type Props = {
   messages: SavedMessage[]
   live?: { question: string; text: string }
   status?: ChatSummary['status']
+  /** What the store's recent replies say about the wait for a person. */
+  wait?: WaitTime | null
   /** A manager is reading: say which replies the AI agent wrote. */
   forStaff?: boolean
 }
 
-export function Conversation({ messages, live, status, forStaff }: Props) {
+export function Conversation({ messages, live, status, wait, forStaff }: Props) {
   const box = useRef<HTMLDivElement>(null)
   // Follow the newest text, unless the customer scrolled up to read.
   const [atEnd, setAtEnd] = useState(true)
@@ -62,7 +64,8 @@ export function Conversation({ messages, live, status, forStaff }: Props) {
           {status === 'waiting_for_human' && !live && (
             <p className="handover">
               <Icon name="person" />
-              A person on our team will reply here. You can add more details while you wait.
+              A person on our team will reply here. {waitText(wait)} You can add more details
+              while you wait.
             </p>
           )}
         </div>
@@ -108,4 +111,12 @@ function CopyButton({ text }: { text: string }) {
       <Icon name={copied ? 'check' : 'copy'} />
     </button>
   )
+}
+
+/** Only a time the store's own replies show. Without one, it says so instead of guessing. */
+function waitText(wait?: WaitTime | null): string {
+  if (!wait || wait.typical_minutes === null) return 'We cannot say yet how long it will take.'
+  const minutes = wait.typical_minutes
+  if (minutes >= 120) return `Lately, half of the replies came within ${Math.round(minutes / 60)} hours.`
+  return `Lately, half of the replies came within ${minutes} minute${minutes === 1 ? '' : 's'}.`
 }

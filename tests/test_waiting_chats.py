@@ -1,8 +1,11 @@
 """Managers answer the chats that the agent handed to a person."""
 
-import pytest
+from datetime import timedelta
 
-from app.db.models import Conversation, ConversationStatus, Route
+import pytest
+from sqlalchemy import delete, func, select, update
+
+from app.db.models import Conversation, ConversationStatus, Message, Route, Sender
 from app.db.session import AdminSession
 from app.llm.client import get_llm
 from app.main import app
@@ -104,3 +107,89 @@ async def test_a_reply_needs_text(api, login, start, content):
     url = f"/waiting-chats/{chat_id}/messages"
     response = await api.post(url, headers=await login(DANA), json={"content": content})
     assert response.status_code == 422
+
+
+async def test_closing_a_chat_tells_the_customer_and_stops_new_messages(api, login, start):
+    chat_id, maya = await start(MAYA, "Let me talk to a person")
+    dana = await login(DANA)
+    closed = await api.post(f"/waiting-chats/{chat_id}/close", headers=dana)
+    assert closed.json() == {"status": "closed"}
+
+    assert await waiting(api, dana, chat_id) == []
+    messages = (await api.get(f"/conversations/{chat_id}/messages", headers=maya)).json()
+    assert messages[-1]["content"].startswith("Our team closed this chat.")
+    [summary] = [
+        c for c in (await api.get("/conversations", headers=maya)).json() if c["id"] == chat_id
+    ]
+    assert summary["status"] == "closed" and not summary["rated"]
+
+    sent = await api.post(
+        f"/conversations/{chat_id}/messages", headers=maya, json={"content": "One more thing"}
+    )
+    assert sent.status_code == 409
+    # Closing twice, or after another manager, is refused.
+    assert (await api.post(f"/waiting-chats/{chat_id}/close", headers=dana)).status_code == 404
+
+
+async def test_a_chat_given_back_is_answered_by_the_agent_again(api, login, start):
+    chat_id, maya = await start(MAYA, "Let me talk to a person")
+    dana = await login(DANA)
+    back = await api.post(f"/waiting-chats/{chat_id}/hand-back", headers=dana)
+    assert back.json() == {"status": "active"}
+    assert await waiting(api, dana, chat_id) == []
+
+    app.dependency_overrides[get_llm] = lambda: FakeLLM(texts=("You have 30 days.",))
+    url = f"/conversations/{chat_id}/messages"
+    reply = await api.post(url, headers=maya, json={"content": "How long do I have?"})
+    assert "You have 30 days." in reply.text
+    async with AdminSession() as session:
+        saved = await session.get(Conversation, chat_id)
+        assert saved.status is ConversationStatus.ACTIVE
+
+
+async def test_another_store_cannot_close_the_chat(api, login, start):
+    chat_id, _ = await start(MAYA, "Let me talk to a person")
+    omar = await login(OMAR)
+    for action in ("close", "hand-back"):
+        response = await api.post(f"/waiting-chats/{chat_id}/{action}", headers=omar)
+        assert response.status_code == 404
+
+
+async def _forget_replies():
+    async with AdminSession() as session:
+        await session.execute(delete(Message).where(Message.sender == Sender.HUMAN))
+        await session.commit()
+
+
+async def _reply_after(api, dana, chat_id, minutes):
+    await api.post(f"/waiting-chats/{chat_id}/messages", headers=dana, json={"content": "Hi"})
+    async with AdminSession() as session:
+        asked = await session.scalar(
+            select(func.max(Message.created_at)).where(
+                Message.conversation_id == chat_id, Message.sender == Sender.CUSTOMER
+            )
+        )
+        await session.execute(
+            update(Message)
+            .where(Message.conversation_id == chat_id, Message.sender == Sender.HUMAN)
+            .values(created_at=asked + timedelta(minutes=minutes))
+        )
+        await session.commit()
+
+
+async def test_the_wait_time_comes_from_the_stores_own_replies(api, login, start):
+    await _forget_replies()
+    dana = await login(DANA)
+    first, maya = await start(MAYA, "Let me talk to a person")
+    await _reply_after(api, dana, first, 10)
+    # Too few replies to say how long a wait is: no time is made up.
+    found = (await api.get("/conversations/wait-time", headers=maya)).json()
+    assert found["typical_minutes"] is None
+
+    for minutes in (8, 12, 10, 30):
+        chat_id, _ = await start(MAYA, "Let me talk to a person")
+        await _reply_after(api, dana, chat_id, minutes)
+    found = (await api.get("/conversations/wait-time", headers=maya)).json()
+    assert found["typical_minutes"] == 10
+    assert found["chats_waiting"] >= 5
+    await _forget_replies()
