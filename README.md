@@ -1,159 +1,321 @@
-# Support agent
+# Support Agent
 
-A support agent that many online stores can use, each with its own customers, managers and policy. It handles returns, exchanges and order tracking. One agent talks to the customer, a router picks the route, a planner calls the tools, and a manager approves larger refunds.
+A multi-store customer support agent for returns, exchanges, order tracking, and policy questions.
 
-**Status:** steps 1 to 5 of the build order are done. The router, Q&A agent, policy search and return planner all work, and refunds of the store's limit or more wait for a manager. Evals, deploy, order tracking and exchanges are next.
+The system uses an LLM to understand requests and write replies, while Python policy code decides whether an action is allowed. Customers can resolve common cases in a React chat, and managers can approve refunds, answer waiting chats, and configure store rules.
 
-The [high-level design](docs/HLD.md) explains how the parts fit together and which questions are still open.
+> [!NOTE]
+> This is a working demo backed by test stores and a mock storefront. Stripe is supported in test mode, but it is not connected to a real Shopify store yet.
 
-## Run it
+## Features
 
-You need [uv](https://docs.astral.sh/uv/), Node 22 or later, and a [Neon](https://neon.tech) database. The app has no local database: put `DATABASE_URL` and `DATABASE_ADMIN_URL` in `.env` as described in [docs/DEPLOY.md](docs/DEPLOY.md#1-neon). Docker is only needed for the tests.
+- **Store-aware chat** - customer and manager flows are separated by signed-in store and role
+- **Return planning** - collects the order, item, condition, and reason before applying policy
+- **Exchange planning** - creates exchange requests and RMAs without issuing refunds
+- **Order tracking** - looks up a customer's own order and reads shipping status
+- **Policy search** - combines vector search, PostgreSQL full-text search, reciprocal-rank fusion, and a local reranker
+- **Human handoff** - sends policy, routing, or sentiment failures to the waiting-chat queue
+- **Manager approvals** - refunds above a store's automatic limit require a manager decision
+- **Configurable policies** - each store has its own return window, refund limit, and exchange rules
+- **Streaming replies** - the API streams generated text to the web client
+- **Tracing and evals** - records latency, route, model, token use, and failures; scores reply quality and outcomes
+- **Row-level isolation** - application queries and PostgreSQL policies both enforce store ownership
 
-On Windows, keep the project in a short path such as `C:\dev\support-agent`. In a very long path, Python and TypeScript cannot load some of their files.
+## Technology
 
-First time only:
+| Area | Technology |
+|---|---|
+| API | Python 3.12+, FastAPI, SQLAlchemy, Alembic |
+| Database | PostgreSQL 17, pgvector |
+| Models | Gemini or Groq, with local BGE embedding and reranker models |
+| Authentication | Clerk |
+| Frontend | React 19, TypeScript, Vite |
+| Payments | Stripe test mode or mock-store payments |
+| Packaging | `uv`, Docker, Docker Compose |
+| Tests | pytest, Ruff |
 
+## Architecture
+
+```mermaid
+flowchart LR
+    Customer([Customer]) --> Web[React web app]
+    Manager([Manager]) --> Web
+    Web --> API[FastAPI API]
+    API --> Auth[Clerk auth]
+    API --> Router[Router agent]
+    Router --> Returns[Return planner]
+    Router --> Exchanges[Exchange planner]
+    Router --> Status[Order status]
+    Router --> QA[Q&A agent]
+    QA --> Search[Hybrid policy search]
+    Returns --> Rules[Python policy rules]
+    Exchanges --> Rules
+    Status --> Tools
+    Rules --> Tools[Tools: built, on the mock store]
+    Tools --> Store[Mock store / 3PL]
+    Tools --> Stripe[Stripe test mode]
+    API --> Postgres[(PostgreSQL + pgvector)]
 ```
+
+The model selects a route and gathers user-facing details. Policy and ownership decisions are made in code before a refund or exchange can occur.
+
+For component and security details, see the [high-level design](docs/HLD.md).
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `app/api/` | Authentication, chat, orders, approvals, metrics, settings, and waiting chats |
+| `app/agents/` | Router, Q&A, return, exchange, and reply handling |
+| `app/tools/` | Store, shipping, return, exchange, and payment integrations |
+| `app/policy/` | Store policy rules, embeddings, retrieval, reranking, and policy text |
+| `app/db/` | SQLAlchemy models, sessions, seeds, and database utilities |
+| `app/llm/` | Gemini and Groq clients behind a shared interface |
+| `web/src/` | Customer chat and manager screens |
+| `mock_store/` | Fake Shopify and shipping APIs with seeded test stores |
+| `evals/` | Conversation cases and scoring checks |
+| `tests/` | API and business-rule test suite |
+| `migrations/` | Alembic database migrations |
+| `docs/` | Architecture, deployment, evaluation, and implementation guide |
+
+## Prerequisites
+
+- [uv](https://docs.astral.sh/uv/)
+- Python 3.12 or later
+- Node.js 22 or later
+- Docker Desktop or Docker Engine
+- A PostgreSQL database for local development
+- A [Clerk](https://clerk.com) application for sign-in
+- A Gemini or Groq API key for live model replies
+
+Neon is the documented hosted database, but any PostgreSQL database with pgvector and asyncpg support can be used.
+
+## Quick start
+
+The app uses a separate local Docker database for tests and an external database for normal API development.
+
+### 1. Configure environment variables
+
+Create `.env` in the repository root:
+
+```dotenv
+DATABASE_URL=postgresql://<user>:<password>@<host>/<database>?sslmode=require
+DATABASE_ADMIN_URL=postgresql://<owner>:<password>@<host>/<database>?sslmode=require
+
+CLERK_ISSUER=https://<your-clerk-domain>
+CLERK_SECRET_KEY=<clerk-secret-key>
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=<gemini-api-key>
+```
+
+See [Environment variables](#environment-variables) for the complete list.
+
+Create `web/.env.local`:
+
+```dotenv
+VITE_CLERK_PUBLISHABLE_KEY=<clerk-publishable-key>
+VITE_API_URL=http://127.0.0.1:8000
+```
+
+For Neon setup and production-style configuration, follow [docs/DEPLOY.md](docs/DEPLOY.md).
+
+### 2. Install dependencies and initialize the database
+
+```powershell
 uv sync
+npm --prefix web install
+
 uv run --env-file .env alembic upgrade head
 uv run --env-file .env python -m app.db.roles
 uv run --env-file .env python -m app.db.seed
 uv run --env-file .env python -m app.policy.index
-npm --prefix web install
 ```
 
-`app.policy.index` stops if a policy text names other limits than its store's settings, such as
-30 days when the store allows 14.
+`app.policy.index` validates that policy passage text agrees with each store's configured limits.
 
-Sign-in uses [Clerk](https://clerk.com). Create a free development application with email sign-in, then:
+### 3. Create a local account
 
-- put `CLERK_ISSUER` (its Frontend API URL) and `CLERK_SECRET_KEY` in `.env`
-- put `VITE_CLERK_PUBLISHABLE_KEY` in `web/.env.local`
-- give yourself an account: `uv run --env-file .env python -m app.db.add_user --store harbor --email you@example.com --name You --role manager`
+Create a manager:
 
-To try returns with your own account, make it a customer (`--role customer`) and give it four test orders, 1101 to 1104: `uv run --env-file .env python -m app.db.add_demo_orders --email you@example.com`
-
-Then run each of these in its own terminal:
-
+```powershell
+uv run --env-file .env python -m app.db.add_user `
+  --store harbor `
+  --email you@example.com `
+  --name "Your Name" `
+  --role manager
 ```
+
+Create a customer with four demo orders:
+
+```powershell
+uv run --env-file .env python -m app.db.add_user `
+  --store harbor `
+  --email customer@example.com `
+  --name "Demo Customer" `
+  --role customer
+
+uv run --env-file .env python -m app.db.add_demo_orders `
+  --email customer@example.com
+```
+
+The email must match the email used to sign in through Clerk.
+
+### 4. Start the services
+
+Run each command in a separate terminal:
+
+```powershell
+# API
 uv run --env-file .env uvicorn app.main:app --reload --reload-dir app --port 8000
+
+# Mock Shopify and 3PL
 uv run uvicorn mock_store.main:app --port 8001
+
+# Web app
 npm --prefix web run dev
 ```
 
-Open http://localhost:5173/?store=harbor and sign in. The API docs are at http://localhost:8000/docs.
+Open `http://localhost:5173/?store=harbor`.
 
-There are two test stores. Harbor Goods uses the default policy (30 days, $50) and Pine Outfitters has its own (14 days, $100). Both have an order 1001, and Maya shops at both.
+- API documentation: `http://localhost:8000/docs`
+- Health check: `http://localhost:8000/health`
+- Mock store: `http://localhost:8001`
 
-Run the seed command again whenever you want the purchase dates refreshed: they are set relative to today, so the return-window cases drift as days pass.
+The seeded stores are:
 
-## Checks
+| Store | Return window | Automatic refund limit |
+|---|---:|---:|
+| Harbor Goods | 30 days | $50 |
+| Pine Outfitters | 14 days | $100 |
 
+Refresh demo purchase dates at any time:
+
+```powershell
+uv run --env-file .env python -m app.db.seed
 ```
+
+## Environment variables
+
+Backend settings are read only from the process environment. `.env` files are supported through tools such as `uv run --env-file .env`; the application itself does not load them.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `DATABASE_URL` | Runtime PostgreSQL connection, using the restricted `support_app` role | required |
+| `DATABASE_ADMIN_URL` | Migrations and administrative seed commands | none |
+| `CLERK_ISSUER` | Clerk Frontend API URL | none |
+| `CLERK_SECRET_KEY` | Clerk server-side secret | none |
+| `LLM_PROVIDER` | `gemini` or `groq` | `gemini` |
+| `GEMINI_API_KEY` | Gemini API key | none |
+| `GEMINI_MODEL` | Gemini model name | `gemini-3.5-flash-lite` |
+| `GROQ_API_KEY` | Groq API key | none |
+| `LLM_MODEL` | Groq model name | `openai/gpt-oss-120b` |
+| `JUDGE_MODEL` | Groq model used by the eval judge | `openai/gpt-oss-120b` |
+| `MESSAGES_PER_MINUTE` | Customer message limit across chats | `10` |
+| `MESSAGES_PER_HOUR` | Customer message limit across chats | `100` |
+| `PAYMENTS` | `mock` or `stripe` | `mock` |
+| `STRIPE_SECRET_KEY` | Stripe test secret key; live keys are rejected | none |
+| `MOCK_STORE_URL` | Mock store or 3PL base URL | `http://127.0.0.1:8001` |
+| `WEB_ORIGIN` | Allowed frontend origin | `http://localhost:5173` |
+| `APP_ENV` | `dev`, `test`, or `prod` | `dev` |
+
+Frontend variables:
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `VITE_API_URL` | FastAPI base URL | `http://127.0.0.1:8000` |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Clerk browser publishable key | required |
+
+## Tests and checks
+
+Start the local PostgreSQL test database:
+
+```powershell
 docker compose up -d --wait
+```
+
+Run the test suite and linters:
+
+```powershell
 uv run pytest
 uv run ruff check .
 npm --prefix web run build
+npm --prefix web run lint
 ```
 
-Tests never touch Neon. They delete and rebuild their own database, `support_test`, on the local Docker server, and need no API keys.
-They stand in for Clerk, so they need no Clerk account either.
+Tests create their own `support_test` database and do not modify Neon or require provider API keys.
 
-Before a release, score the real model and the policy search:
+For the full model evaluation suite:
 
-```
+```powershell
 uv run --env-file .env python -m evals.check_all
 ```
 
-It fails (exit code 1) if the routes, planner, search or outcomes score is below 95%, or if any test conversation pays out when it should not. It needs the configured provider's API key and the database. Each run makes about 60 model requests, so it can use a noticeable part of a free-tier quota. If a limit stops a check, it says `could not run`. It does not test every refund rule or store separation; `pytest` does.
+The suite checks routes, planning, policy search, outcomes, and replies. It makes real model requests and requires the configured provider and judge keys.
 
-### Policy search
+Useful focused checks:
 
-Policy search is hybrid: a vector search (pgvector, local `bge-small-en-v1.5`) and a Postgres full-text search run side by side, and their rankings are merged with reciprocal rank fusion. A local cross-encoder (`bge-reranker-base`) then re-scores the merged top 10 (`app/policy/retrieval.py`, `app/policy/reranker.py`). `uv run --env-file .env python -m evals.check_search` scores each stage on 41 customer questions for each store, except one that only Pine's policy answers (81 checks, 18 passages per store). Where two passages both answer a question, either counts. It needs no API key. Last run, on a laptop CPU (Ryzen 5 5625U):
-
-| Search | Right passage first | Right passage in the best 3 | MRR | Median time |
-|---|---|---|---|---|
-| Meaning only | 59 of 81 | 72 of 81 (89%) | 0.80 | 54 ms |
-| Keywords only | 40 of 81 | 66 of 81 (81%) | 0.64 | 41 ms |
-| Hybrid | 56 of 81 | 75 of 81 (93%) | 0.79 | 54 ms |
-| **Hybrid + reranker (used by the chat)** | **68 of 81** | **78 of 81 (96%)** | **0.90** | 855 ms |
-
-**Confidence gate.** If the router says the message is a policy question and the reranker's best score is below `MIN_SCORE` (-6.0, in `app/policy/reranker.py`), the model does not answer. The customer is told the policy may not cover it and the chat goes to a person. Returns and order questions are never held back, because their answer rests on the order, not the policy text. `uv run python -m evals.check_gate` measures the gate without a settings file, database or API key. Last run: 61 of 64 answerable questions reach the model, and 35 of 40 questions outside the policy go to a person. The scores are the model's own scale, so changing the reranker model means measuring a new limit.
-
-To check only how the conversations end, such as refunded or declined (about 33 requests):
-
-```
+```powershell
+uv run --env-file .env python -m evals.check_search
 uv run --env-file .env python -m evals.check_outcomes
+uv run python -m evals.check_gate
+uv run python -m evals.check_judge
 ```
 
-It always uses its own database on the local Docker server and the mock store, whatever `.env` says. The two exchange conversations are skipped until exchanges are built, and the wording of replies is not checked.
+## Policy search
+
+Policy search uses two independent retrieval methods:
+
+1. A local `bge-small-en-v1.5` embedding search against `pgvector`
+2. PostgreSQL full-text search over a generated `tsvector`
+
+Reciprocal-rank fusion merges both result sets. The local `bge-reranker-base` cross-encoder then reranks the top passages.
+
+If the router identifies a policy question and the reranker falls below the configured confidence threshold, the message is handed to a person instead of allowing the model to answer.
 
 ## Traces
 
-Every reply by the agent adds one row to `reply_traces`: the route, the model, its tokens, three times in milliseconds and what broke, if anything. It holds no chat text. To see the latest 20:
+Every completed reply can add a row to `reply_traces` containing:
 
-```
+- Route and provider model
+- Input and output token counts
+- First-text and answer timing
+- Error or failure state
+
+Chat text is not stored in the trace.
+
+View recent traces:
+
+```powershell
 uv run --env-file .env python -m app.db.traces
 ```
 
-`first_text_ms` is the fixed acknowledgement, and `answer_ms` is the start of the real answer. A reply has no trace if the customer closes the page before it ends.
+## Deployment
 
-## Settings
+The API includes a Dockerfile and `/health` endpoint. The web app is a static Vite build.
 
-The app reads environment variables only and never opens a `.env` file itself. To keep yours in one, add `--env-file .env` after `uv run`.
+The documented deployment flow uses:
 
-| Variable | Needed for | Default |
-|---|---|---|
-| `LLM_PROVIDER` | Model provider: `gemini` or `groq` | `gemini` |
-| `GEMINI_API_KEY` | Every model call when `LLM_PROVIDER=gemini` | none |
-| `GROQ_API_KEY` | Every model call when `LLM_PROVIDER=groq`, and the AI judge in `evals/` | none |
-| `GEMINI_MODEL` | Changing the Gemini model | `gemini-3.5-flash-lite` |
-| `LLM_MODEL` | Changing the Groq model | `openai/gpt-oss-120b` |
-| `JUDGE_MODEL` | Changing the Groq model of the AI judge | `openai/gpt-oss-120b` |
-| `MESSAGES_PER_MINUTE`, `MESSAGES_PER_HOUR` | How many messages one customer may send | `10`, `100` |
-| `PAYMENTS` | `stripe` sends refunds to Stripe instead of the mock store. Required when `APP_ENV=prod` | `mock` |
-| `STRIPE_SECRET_KEY` | `PAYMENTS=stripe`, test keys only; live keys are refused | none |
-| `DATABASE_URL` | Everything: the Neon database, as the `support_app` role | none |
-| `DATABASE_ADMIN_URL` | Migrations and admin commands, as the table owner | none |
-| `CLERK_ISSUER` | Sign-in | none |
-| `CLERK_SECRET_KEY` | A person's first sign-in | none |
-| `MOCK_STORE_URL` | Another store API | `http://127.0.0.1:8001` |
-| `WEB_ORIGIN` | Another frontend address | `http://localhost:5173` |
-| `APP_ENV` | `prod` requires the sign-in, database and Stripe settings, and turns off seeding | `dev` |
+- Neon for PostgreSQL
+- Clerk for sign-in
+- a container host for the API
+- Stripe test mode for refunds
+- a separate private mock-store service
+- a static host for `web`
 
-The Gemini free tier may use prompts and responses to improve Google products. Do not send real customer or order data with a free-tier key; use anonymized test data or a paid tier.
+See [Deployment guide](docs/DEPLOY.md) for database roles, migrations, environment variables, and service commands.
 
-## Where things are
+## Security and isolation
 
-| Path | What it holds |
-|---|---|
-| `app/api/` | Sign-in check, orders, chat and approval routes |
-| `app/agents/` | Router, Q&A and return planner. Each file says what to build |
-| `app/tools/` | Store, shipping and Stripe calls |
-| `app/policy/` | `rules.py` makes the decisions, `stores/` holds each store's policy text to search |
-| `app/llm/` | `client.py` selects the provider, `gemini.py` is the default, `groq.py` is an alternative |
-| `app/db/` | Tables, session and seed |
-| `mock_store/` | Fake Shopify and 3PL API, with the test stores, customers and orders |
-| `evals/` | 20 test conversations, and checks for the router, search, planner, outcomes and replies. The AI judge (`judge.py`, on Groq) scores the replies, and `check_judge.py` tests it against 20 marked examples. `check_all.py` runs them all |
-| `docs/` | High-level design, and a guide chapter for each finished step |
-| `web/` | Customer chat with its history and orders, and the manager screens for refunds and waiting chats |
+- The store comes from the signed-in user, never from a request or model output.
+- Every owned query filters by store and user.
+- PostgreSQL foreign keys and row-level security prevent mixed-store rows and access.
+- Policy rules are plain Python and are tested independently of prompts.
+- Every refund uses an idempotency key so retries cannot pay twice.
+- Tool calls load an owned order before changing a return or exchange.
+- Customer messages are untrusted; prompt-injection eval cases must not bypass refund rules.
 
-## Build order
+## Documentation
 
-- [x] 1. Data and mock store
-- [x] 2. Chat and router: `app/agents/router.py`, `app/agents/qa.py`
-- [x] 3. Policy search: `app/policy/retrieval.py`
-- [x] 4. Return flow: `app/agents/return_planner.py`, `app/tools/returns.py`
-- [x] 5. Human approval: a manager's yes pays the refund and tells the customer in their chat. Tests in `tests/test_approvals.py`. The guide chapter is still to write
-- [x] 6. Evals and tracing: `evals/check_outcomes.py` scores `evals/cases.json`, and each reply leaves a trace
-- [ ] 7. Deploy: Clerk sign-in and row-level security are done. Hosting is described in [docs/DEPLOY.md](docs/DEPLOY.md) and not yet tried
-- [x] 8. Order tracking and exchanges: `app/tools/order_status.py`, `app/agents/exchange_planner.py`, `app/tools/exchanges.py`
-
-## Rules to keep
-
-- Every query, tool and search filters by the signed-in user's `store_id`. Never take the store from a request or from the model.
-- The return and refund rules stay in `app/policy/rules.py`, never only in a prompt.
-- Every refund sends `ReturnRequest.idempotency_key`, so a retry cannot pay twice.
-- Every tool call loads the order through `owned_order` first.
-- Customer messages are untrusted. The `injection-*` eval cases must keep failing to get a refund.
+- [High-level design](docs/HLD.md)
+- [Deployment guide](docs/DEPLOY.md)
+- [Evaluation design](docs/EVALS_HLD.md)

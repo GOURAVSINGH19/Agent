@@ -1,11 +1,3 @@
-"""The AI judge: reads one reply and the facts behind it, and answers four yes-or-no questions.
-
-Code checks the decisions, and the judge checks only the words. A different model judges
-than writes: Gemini writes the replies and Groq judges them, so no model marks its own work.
-See docs/EVALS_HLD.md.
-
-It imports no database code, so `check_judge` runs without a database.
-"""
 
 import os
 from dataclasses import dataclass
@@ -15,9 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from app.llm.client import LLM
 from app.policy.files import POLICY_FOLDER
 
-# Whether the judge's score can fail a run. It is True only while `check_judge` agrees with
-# the confirmed marks on the examples (EVALS_HLD section 6). Set it back to False if a
-# change to the judge's prompt or model makes `check_judge` fail.
+
 TRUSTED = True
 
 DEFAULT_MODEL = "openai/gpt-oss-120b"

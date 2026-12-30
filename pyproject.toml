@@ -5,7 +5,6 @@ description = "Support agent for online stores: returns, exchanges and order tra
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
-    "anthropic>=2.25.0",
     "asyncpg>=0.32.0",
     "fastapi>=0.168.4",
     "fastembed>=0.10.0",

@@ -516,17 +516,11 @@ async def _stream_and_save(
 6. **Return the stream.** `_stream_and_save` starts running now, piece by piece.
 7. **Save the result** in a new session, after the last piece was sent.
 
-`Annotated[LLM, Depends(get_llm)]` asks FastAPI for the model. In real use that is Claude. In tests we swap in a fake one.
+`Annotated[LLM, Depends(get_llm)]` asks FastAPI for the model. In real use that is Gemini or Groq, whichever `LLM_PROVIDER` names. In tests we swap in a fake one.
 
 **Two small changes to finish**
 
-In **`app/llm/claude.py`**, find the line with `client or anthropic.AsyncAnthropic()` and add a time limit:
-
-```python
-        self._client = client or anthropic.AsyncAnthropic(timeout=30)
-```
-
-The normal limit is 10 minutes, and no customer waits that long. After 30 seconds without an answer the call fails. The SDK tries twice more before the chat goes to a person.
+Each provider class sets a limit on how long it waits and how often it tries again. In **`app/llm/groq.py`** the client is made with `groq.AsyncGroq(timeout=30, max_retries=5)`, and in **`app/llm/gemini.py`** `RETRIES` tries a busy Gemini up to 3 times. The SDKs' own defaults wait far longer than any customer would, so after these tries the call fails and the chat goes to a person.
 
 In **`web/src/index.css`**, change the `.lines p` rule so the empty line after the acknowledgement is shown:
 
@@ -568,7 +562,7 @@ MAYA, PINE_MAYA = 1, 4
 
 
 class FakeLLM:
-    """Stands in for Claude: answers instantly, costs nothing and never surprises us."""
+    """Stands in for the real model: answers instantly, costs nothing and never surprises us."""
 
     def __init__(self, route=Route.QUESTION, texts=("You have ", "30 days."), error=None):
         self.route, self.texts, self.error = route, texts, error
@@ -740,28 +734,22 @@ Send another message. Now it says that a person will reply, and the model is not
 
 ## Part 10: connect the real model
 
-You need access to the Claude API. It is paid per use and is separate from a claude.ai subscription. Choose one way:
+You need an API key for the model provider. Gemini is the default; Groq is the alternative, and the AI judge in `evals/` always uses Groq.
 
-**Sign in from the terminal**
-
-```
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-```
-
-If you use Claude Code and it says its own `/login` has ended, run `/login` there before you go on. Otherwise it may use this sign-in instead and bill your API account.
-
-**Or use an API key**
-
-1. Create a key at https://platform.claude.com.
-2. In the main project folder, next to `pyproject.toml`, create a file called `.env` with this one line:
+1. Create a key: Gemini at https://aistudio.google.com/apikey, or Groq at https://console.groq.com/keys.
+2. In the main project folder, next to `pyproject.toml`, create a file called `.env` with the key:
 
    ```
-   ANTHROPIC_API_KEY=your-key-here
+   GEMINI_API_KEY=your-key-here
    ```
+
+   For Groq instead, write `LLM_PROVIDER=groq` and `GROQ_API_KEY=your-key-here`.
+
+The free tiers have low rate limits, and the Gemini free tier may use prompts to improve Google products, so use only test data with it.
 
 The file must be in the main folder, because the backend does not read `web/.env`. Git ignores `.env`, so it will not be uploaded. Never put a key in the code or in the `web` folder.
 
-Stop the API with Ctrl+C and start it again. If you use a key:
+Stop the API with Ctrl+C and start it again, with the key file:
 
 ```powershell
 uv run --env-file .env uvicorn app.main:app --reload --reload-dir app --port 8000

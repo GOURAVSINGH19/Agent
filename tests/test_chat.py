@@ -20,7 +20,7 @@ MAYA, DANA, PINE_MAYA = 1, 3, 4
 
 
 class FakeLLM:
-    """Stands in for Claude: answers instantly, costs nothing and never surprises us."""
+    """Stands in for the real model: answers instantly, costs nothing and never surprises us."""
 
     def __init__(
         self, route=Route.QUESTION, texts=("You have ", "30 days."), error=None, details=None

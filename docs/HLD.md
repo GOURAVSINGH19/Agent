@@ -25,7 +25,7 @@ Parts marked *planned* are designed here but not built yet.
 
 The first three are targets. Managers see them for their own store on the Numbers page (`GET /metrics`), but no real store has used the product yet. Elsewhere in this document, 30 days and $50 mean the store's own limits.
 
-**First, with test stores:** web chat, returns, manager approval. **Before the first real store:** a Shopify connection and Stripe Connect. **Later:** order tracking, exchanges, email, CRM, self-service sign-up and billing.
+**Built, with test stores:** web chat, returns, exchanges, order tracking and manager approval, against a mock store and Stripe in test mode. **Before the first real store:** a Shopify connection and Stripe Connect. **Later:** email, CRM, self-service sign-up and billing.
 
 ## 2. System overview
 
@@ -35,21 +35,27 @@ flowchart TB
     web <--> api[API<br/>sign-in, ownership, streaming]
     api --> router[Router agent<br/>picks the route]
     router -->|return| planner[Return planner<br/>collects the details]
-    router -->|other questions| qa[Q&A agent<br/>writes every reply]
+    router -->|exchange| xplanner[Exchange planner<br/>collects the details]
+    router -->|order status| status[Order status<br/>code finds the order]
+    router -->|question| qa[Q&A agent<br/>writes every reply]
+    router -->|human| staff[Waiting for a person]
     planner --> rules[Policy rules<br/>30 days, $50, condition]
-    rules -->|$50 or more| approval[Approval queue]
-    rules -->|under $50| actions[Tools<br/>store, shipping, payments]
+    xplanner --> rules
+    rules -->|refund of $50 or more| approval[Approval queue]
+    rules -->|under $50, or exchange| actions[Tools<br/>built, on the mock store]
     approval -->|approved| actions
+    status --> actions
     qa --> search[Policy search]
-    actions --> outside[Store, 3PL and Stripe]
+    actions --> mock[Mock store and 3PL,<br/>Stripe in test mode]
+    mock -.->|later| outside[Real Shopify<br/>and Stripe Connect]
 
     classDef built fill:#d5ebe0,stroke:#1f6b4f,color:#10201a
     classDef planned fill:#fff4d6,stroke:#9a6b00,color:#2b2000,stroke-dasharray:5 4
-    class web,api,rules,router,qa,planner,search,approval built
-    class actions,outside planned
+    class web,api,rules,router,qa,planner,xplanner,status,staff,search,approval,actions,mock built
+    class outside planned
 ```
 
-Green parts work today. Dashed yellow parts are planned or only partly built: the tools call a mock store and Stripe in test mode, not a real shop. To keep the drawing readable, it leaves out three links:
+Green parts work today. The tools are built and call a mock store, a mock 3PL and Stripe in test mode. The dashed yellow part, a real store's Shopify shop and Stripe Connect, is planned. To keep the drawing readable, it leaves out three links:
 
 - Every result, including a refusal, goes to the Q&A agent, which explains it to the customer.
 - Chats, orders, returns, approvals and policy passages are all kept in one PostgreSQL database with pgvector.
@@ -66,11 +72,11 @@ Green parts work today. Dashed yellow parts are planned or only partly built: th
 | Router agent | Labels each message: return, exchange, order status, question or human | Built, step 2 |
 | Q&A agent | The only agent that writes to the customer | Built, step 2. Its reply is checked by code before it is sent |
 | Policy search | Finds the policy passages that answer a question, by meaning and by keyword, then re-orders them with a cross-encoder | Done: hybrid search and reranker, step 3 |
-| Return and exchange planners | Collect order, item, condition and reason (and, for an exchange, what the customer wants instead), then submit the request | Built, step 4. In an order with several items, it asks which one |
+| Return and exchange planners | Collect order, item, condition and reason (and, for an exchange, what the customer wants instead), then submit the request | Built: returns in step 4, exchanges in step 8. In an order with several items, it asks which one |
 | Policy rules | Decides on returns, exchanges and approval | Built and tested |
-| Tools | Calls to the store, shipping and Stripe | Written. Returns, exchanges and shipping status use the mock store, and Stripe runs in test mode only |
+| Tools | Calls to the store, shipping and Stripe | Built, on the mock store: returns, exchanges and order status (step 8) call the mock store and 3PL, and Stripe runs in test mode only. Real Shopify and Stripe Connect are planned |
 | Approval queue | Holds refunds of $50 or more | Built, step 5: a return of $50 or more creates an approval, and a manager's yes pays the refund and tells the customer in their chat |
-| Model interface | One place that knows which model provider is used | Built, with Gemini, Groq and Claude behind it |
+| Model interface | One place that knows which model provider is used | Built, with Gemini (the default) and Groq behind it |
 | Tracing and evals | Measures the targets in section 1 | Built: a trace for each reply, and a runner that scores the 20 test conversations. An AI judge scores the replies, see the [evals design](EVALS_HLD.md) |
 
 ## 4. Main flows
@@ -275,7 +281,7 @@ The API keeps no conversation in memory, so more copies can be added in a busy s
 
 ## 12. Adding a real store
 
-Steps 4 and 5 are built; the rest are planned. The first few stores can be set up by hand, and sign-up can become self-service later.
+Steps 1, 4 and 5 are built; steps 2, 3 and 6 are planned. The first few stores can be set up by hand, and sign-up can become self-service later.
 
 1. Create the store with its name and limits. Managers then change the limits on their Settings screen.
 2. Connect its Shopify shop, so orders can be read and returns created.

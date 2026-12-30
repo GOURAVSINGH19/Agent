@@ -10,7 +10,7 @@ Keep the real files open next to this page. The pieces shown here are shortened.
 Browser (web/)
    |  HTTP
    v
-API (app/api/)  ------>  Agents (app/agents/)  ------>  Claude (app/llm/)
+API (app/api/)  ------>  Agents (app/agents/)  ------>  Model (app/llm/)
    |                         |
    v                         v
 Database (app/db/)       Policy rules (app/policy/)
@@ -18,7 +18,7 @@ Database (app/db/)       Policy rules (app/policy/)
 
 Three ideas explain most of the design:
 
-1. **The model talks, the code decides.** Claude may explain a rule, but plain Python applies it.
+1. **The model talks, the code decides.** The model may explain a rule, but plain Python applies it.
 2. **The store comes from the signed-in user.** It never comes from the request, so nobody can ask for another store's data.
 3. **Each file has one job.** When something breaks, you know where to look.
 
@@ -73,7 +73,7 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 A **session** is one conversation with the database. `yield` hands it to your route, and when the route is finished, Python comes back here and closes it.
 
-You will see `async` and `await` everywhere. `await` means "this takes time, so let the server help someone else meanwhile". That matters here, because most of our time is spent waiting for the database or for Claude.
+You will see `async` and `await` everywhere. `await` means "this takes time, so let the server help someone else meanwhile". That matters here, because most of our time is spent waiting for the database or for the model.
 
 ## 5. Sign-in: `app/api/auth.py`
 
@@ -138,7 +138,7 @@ class LLM(Protocol):
     def stream_text(self, *, system: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
 ```
 
-A `Protocol` is a description, not working code. `claude.py` holds the real version. The agents know only the description, which gives us two things: we can change provider in one file, and tests can use a fake model that is free and instant.
+A `Protocol` is a description, not working code. `gemini.py` and `groq.py` hold the real versions, and `get_llm()` picks one from the `LLM_PROVIDER` setting. The agents know only the description, which gives us two things: we can change provider in one file, and tests can use a fake model that is free and instant.
 
 The two methods do different jobs:
 

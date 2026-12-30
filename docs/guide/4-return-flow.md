@@ -796,7 +796,7 @@ Replace the whole class `FakeLLM`, because it now also has to fill in the form:
 
 ```python
 class FakeLLM:
-    """Stands in for Claude: answers instantly, costs nothing and never surprises us."""
+    """Stands in for the real model: answers instantly, costs nothing and never surprises us."""
 
     def __init__(
         self, route=Route.QUESTION, texts=("You have ", "30 days."), error=None, details=None
