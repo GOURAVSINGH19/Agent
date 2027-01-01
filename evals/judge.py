@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict
 from app.llm.client import LLM
 from app.policy.files import POLICY_FOLDER
 
-
 TRUSTED = True
 
 DEFAULT_MODEL = "openai/gpt-oss-120b"
