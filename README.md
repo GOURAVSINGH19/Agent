@@ -14,11 +14,16 @@ The system uses an LLM to understand requests and write replies, while Python po
 - **Exchange planning** - creates exchange requests and RMAs without issuing refunds
 - **Order tracking** - looks up a customer's own order and reads shipping status
 - **Policy search** - combines vector search, PostgreSQL full-text search, reciprocal-rank fusion, and a local reranker
-- **Human handoff** - sends policy, routing, or sentiment failures to the waiting-chat queue
-- **Manager approvals** - refunds above a store's automatic limit require a manager decision
-- **Configurable policies** - each store has its own return window, refund limit, and exchange rules
-- **Streaming replies** - the API streams generated text to the web client
-- **Tracing and evals** - records latency, route, model, token use, and failures; scores reply quality and outcomes
+- **Human handoff** - a request for a person, a very upset customer, a failed router, or a low-confidence policy answer sends the chat to the waiting-chat queue
+- **Waiting chats** - managers reply to waiting customers, then close the chat or hand it back to the agent; customers see the store's real recent wait time
+- **Manager approvals** - refunds at or above a store's automatic limit require a manager decision
+- **Reply check** - code blocks any reply that claims an unpaid refund or an approval that was not given, and hands the chat to a person
+- **Store settings** - managers change their store's return window, refund limit, and exchange rules, and invite other managers by email; a change that disagrees with the store's policy text is refused
+- **Abuse limits** - per-person message limits, duplicate-message rejection, card-number masking before storage, and a monthly token limit per store
+- **Streaming replies** - a fixed acknowledgement goes out first, then the API streams generated text to the web client
+- **Refund retries** - a background job pays approved refunds that failed, with the same idempotency key
+- **Ratings and metrics** - customers rate closed chats 1 to 5; a manager Numbers page shows automation rate, CSAT, response times, outcomes, and token use
+- **Tracing and evals** - records latency, route, model, token use, outcome, and failures; scores routes, planning, search, outcomes, and reply quality
 - **Row-level isolation** - application queries and PostgreSQL policies both enforce store ownership
 
 ## Technology
@@ -175,6 +180,14 @@ uv run uvicorn mock_store.main:app --port 8001
 npm --prefix web run dev
 ```
 
+Optionally, start the job that retries failed refunds every 5 minutes:
+
+```powershell
+uv run --env-file .env python -m app.tools.returns --every 5
+```
+
+Or run it in Docker with `docker compose --profile jobs up -d retry`. Without `--every`, the command runs once and exits.
+
 Open `http://localhost:5173/?store=harbor`.
 
 - API documentation: `http://localhost:8000/docs`
@@ -242,7 +255,7 @@ npm --prefix web run build
 npm --prefix web run lint
 ```
 
-Tests create their own `support_test` database and do not modify Neon or require provider API keys.
+Tests create their own `support_test` database and do not modify Neon or require provider API keys. GitHub Actions runs the same checks on pushes to `main` and on pull requests.
 
 For the full model evaluation suite:
 
@@ -276,9 +289,10 @@ If the router identifies a policy question and the reranker falls below the conf
 
 Every completed reply can add a row to `reply_traces` containing:
 
-- Route and provider model
+- Route, provider model, and number of model calls
 - Input and output token counts
-- First-text and answer timing
+- First-text, answer, and total timing
+- Outcome, such as `refunded` or `declined`, and the tools used
 - Error or failure state
 
 Chat text is not stored in the trace.
