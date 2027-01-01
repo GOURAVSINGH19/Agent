@@ -1,5 +1,3 @@
-"""conversation status"""
-
 import sqlalchemy as sa
 from alembic import op
 

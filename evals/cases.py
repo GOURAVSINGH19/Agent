@@ -1,5 +1,3 @@
-"""The fixed test conversations. check_routes and check_outcomes score them."""
-
 from pathlib import Path
 from typing import Literal
 

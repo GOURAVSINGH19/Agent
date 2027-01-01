@@ -1,5 +1,3 @@
-"""Give someone an account at a store. They sign in through Clerk with the same email.cls"""
-
 import argparse
 import asyncio
 
@@ -26,7 +24,7 @@ async def add_user(slug: str, email: str, name: str, role: Role) -> None:
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="Add a user to a store")
     parser.add_argument("--store", required=True, help="the store's slug")
     parser.add_argument("--email", required=True)
     parser.add_argument("--name", required=True)

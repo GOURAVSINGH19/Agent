@@ -1,6 +1,3 @@
-"""Answers one customer message: router, a planner or lookup for the route, policy search,
-then the Q&A agent."""
-
 import logging
 import uuid
 from collections.abc import AsyncIterator

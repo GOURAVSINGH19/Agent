@@ -1,5 +1,3 @@
-"""Stands in for Clerk: signs session tokens with a key made for this test run."""
-
 from datetime import UTC, datetime, timedelta
 
 import jwt

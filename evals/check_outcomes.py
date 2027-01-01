@@ -1,11 +1,3 @@
-"""Checks how each test conversation ends: refunded, declined, waiting for a manager, and so on.
-
-It makes its own database, `support_eval`, on the local Docker server, and pays through the mock
-store. DATABASE_URL and PAYMENTS from `.env` are not used, so no real data or money is touched.
-This calls the real model, up to twice for each conversation.
-Run: uv run --env-file .env python -m evals.check_outcomes
-"""
-
 import asyncio
 import os
 import sys

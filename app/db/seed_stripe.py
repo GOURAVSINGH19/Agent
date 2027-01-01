@@ -1,8 +1,3 @@
-"""Give each test order a real payment in Stripe's test mode, so it can be refunded.
-
-Run: uv run --env-file .env python -m app.db.seed_stripe
-"""
-
 import asyncio
 
 from sqlalchemy import select

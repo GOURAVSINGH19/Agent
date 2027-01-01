@@ -1,5 +1,3 @@
-"""Card numbers, floods, double sends and the monthly token limit."""
-
 from datetime import timedelta
 
 import pytest

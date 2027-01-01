@@ -1,5 +1,3 @@
-"""Checks the reply scoring with a fake judge, so no API key is needed."""
-
 import pytest
 
 from app.llm.client import LLMError

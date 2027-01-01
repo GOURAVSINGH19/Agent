@@ -1,9 +1,3 @@
-"""Catches a policy text that promises other limits than the rules use.
-
-The rules in app/policy/rules.py decide, but customers read the policy. If the text says
-30 days while the store's limit is 14, the agent would quote one and do the other.
-"""
-
 import re
 
 from app.policy.files import split_policy

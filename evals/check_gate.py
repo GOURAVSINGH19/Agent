@@ -1,14 +1,3 @@
-"""Scores the confidence gate: which policy questions reach the model, and which go to a person.
-
-The reranker scores each test question against every passage of each store's policy.
-A question whose best score is below `MIN_SCORE` goes to a person. Good: questions the
-policy does not answer. Bad: questions it answers, if the best passage was the right one.
-
-It needs no database and no API key, only the reranker model on this computer:
-
-    uv run python -m evals.check_gate
-"""
-
 import asyncio
 
 from app.policy.files import POLICY_FOLDER, split_policy

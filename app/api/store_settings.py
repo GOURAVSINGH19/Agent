@@ -1,5 +1,3 @@
-"""Managers set their store's limits and add the other managers."""
-
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException

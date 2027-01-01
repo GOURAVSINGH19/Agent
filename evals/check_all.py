@@ -1,15 +1,3 @@
-"""Runs the route, planner, search, outcome and reply checks.
-
-Each of the first four fails the run below 95%. Replies are scored by the AI judge and need
-90%, with no false reply, but they fail the run only once the judge is trusted
-(`judge.TRUSTED`). Until then their line is shown only.
-
-This calls the real models, so it costs a little money each time. The model's
-rate limit can stretch a run to a few minutes. It needs the database running, and
-GROQ_API_KEY for the judge.
-Run: uv run --env-file .env python -m evals.check_all
-"""
-
 import asyncio
 import sys
 from collections.abc import Awaitable, Callable

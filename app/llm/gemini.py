@@ -1,5 +1,3 @@
-"""Gemini behind the shared `LLM` interface."""
-
 from collections.abc import AsyncIterator
 from typing import Any
 

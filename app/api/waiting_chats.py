@@ -1,8 +1,3 @@
-"""Managers read and answer the chats of their own store that are waiting for a person.
-
-A chat stays here after a reply until a manager closes it or gives it back to the agent.
-"""
-
 import uuid
 from datetime import datetime
 from typing import Annotated

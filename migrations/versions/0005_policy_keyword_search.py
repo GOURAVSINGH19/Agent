@@ -1,5 +1,3 @@
-"""keyword search on policy passages"""
-
 from alembic import op
 
 revision = "0005"

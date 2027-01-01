@@ -1,9 +1,3 @@
-"""Submits an exchange: the rules decide, the database remembers, then the store makes an RMA.
-
-No money moves. The customer sends the item back, and a person on the store's team checks
-stock and sends the new one.
-"""
-
 import uuid
 from datetime import datetime
 

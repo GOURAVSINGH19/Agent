@@ -1,15 +1,3 @@
-"""Runs the test conversations with real replies, and scores both the outcomes and the replies.
-
-Code checks each outcome, as `check_outcomes` does, and the AI judge reads each reply. Both
-scores come from one run, so the agent is called once per conversation. Like
-`check_outcomes`, it makes its own `support_eval` database and pays through the mock store.
-
-It needs the writer's key (GEMINI_API_KEY by default) and GROQ_API_KEY for the judge.
-Without GROQ_API_KEY the outcomes are still scored, and the replies show "could not run".
-It makes about 36 more model requests than `check_outcomes`.
-Run: uv run --env-file .env python -m evals.check_replies
-"""
-
 import asyncio
 import json
 import sys

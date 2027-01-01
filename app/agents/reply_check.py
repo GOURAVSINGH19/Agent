@@ -1,11 +1,3 @@
-"""Checks the Q&A agent's reply against what really happened, before the customer sees it.
-
-The rules in code decide about money, but the model writes the words. This catches the
-words that would mislead a customer: a refund or an approval that did not happen, or a
-promise of what a manager will decide. It is plain code, so it runs on every reply and
-costs nothing. It errs on the safe side: a false alarm only sends the chat to a person.
-"""
-
 import re
 
 from app.db.models import Order, ReturnStatus, Route

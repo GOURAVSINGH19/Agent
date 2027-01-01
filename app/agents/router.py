@@ -1,5 +1,3 @@
-"""Router agent: reads the conversation and picks one route."""
-
 from pydantic import BaseModel, ConfigDict
 
 from app.db.models import Route

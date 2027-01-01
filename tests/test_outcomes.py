@@ -1,5 +1,3 @@
-"""Checks the outcome runner itself, with a model that is always right or always wrong."""
-
 import re
 
 import pytest

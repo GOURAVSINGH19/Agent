@@ -1,5 +1,3 @@
-"""The numbers behind the goals in docs/HLD.md section 1, for a store's managers."""
-
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Query

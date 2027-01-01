@@ -1,5 +1,3 @@
-"""Store settings, manager invites, the policy check and late Stripe retries."""
-
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 

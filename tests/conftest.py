@@ -1,5 +1,3 @@
-"""Tests use their own database, `support_test`, which is rebuilt on every run."""
-
 import asyncio
 import os
 

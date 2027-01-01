@@ -1,9 +1,3 @@
-"""Database sessions. Row-level security shows a session only the rows of its store.
-
-The store is set for one transaction at a time, because a pooled connection (Neon's pooler)
-is handed to someone else when the transaction ends.
-"""
-
 from collections.abc import AsyncIterator
 from uuid import uuid4
 

@@ -1,5 +1,3 @@
-"""Delivery partner (3PL) API: live shipping status. Points at the mock store for now."""
-
 import httpx
 
 

@@ -1,5 +1,3 @@
-"""Submits a return: the rules decide, the database remembers, then the tools act."""
-
 import argparse
 import asyncio
 import logging

@@ -1,5 +1,3 @@
-"""Store API: orders, returns and exchanges. Points at the mock store for now."""
-
 from typing import Literal
 
 import httpx

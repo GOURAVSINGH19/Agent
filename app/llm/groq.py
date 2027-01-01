@@ -1,5 +1,3 @@
-"""Groq behind the `LLM` interface. To use another provider, write a class like this one."""
-
 from collections.abc import AsyncIterator
 from functools import cached_property
 

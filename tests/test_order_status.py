@@ -1,5 +1,3 @@
-"""Order status: the order is found by code, only the customer's own, and nothing changes."""
-
 import httpx
 import pytest
 

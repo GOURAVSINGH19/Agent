@@ -1,5 +1,3 @@
-"""managers change their store's limits and add other managers"""
-
 from alembic import op
 
 revision = "0009"

@@ -1,8 +1,3 @@
-"""Exchange planner: reads the chat and collects the details of an exchange.
-
-It only fills in a form. The code in app/tools/exchanges.py decides what happens with it.
-"""
-
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict

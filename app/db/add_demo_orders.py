@@ -1,10 +1,3 @@
-"""Give a Harbor Goods customer the four demo orders, so they can try returns in the chat.
-
-Run: uv run --env-file .env python -m app.db.add_demo_orders --email you@example.com
-
-Safe to run again by the same customer: it only refreshes the purchase dates.
-"""
-
 import argparse
 import asyncio
 
@@ -58,7 +51,7 @@ async def add_demo_orders(email: str) -> None:
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="Give a customer the demo orders")
     parser.add_argument("--email", required=True)
     args = parser.parse_args()
     await add_demo_orders(args.email)

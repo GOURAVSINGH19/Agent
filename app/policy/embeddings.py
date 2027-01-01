@@ -1,5 +1,3 @@
-"""Turns text into numbers that carry its meaning, with a small model on this computer."""
-
 import asyncio
 from functools import cached_property, lru_cache
 from pathlib import Path

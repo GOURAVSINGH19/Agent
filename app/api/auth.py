@@ -1,9 +1,3 @@
-"""Sign-in is done by Clerk. This decides which user of which store the person is.
-
-The page names the store in the X-Store header. That only picks among the accounts this
-person has: without one at that store, the request is refused.
-"""
-
 import logging
 from typing import Annotated
 

@@ -1,16 +1,3 @@
-"""Finds the policy passages that fit what the customer is asking.
-
-Two searches run side by side and their rankings are merged:
-- meaning: passages whose embedding is close to the question's, so "send it back" finds
-  the Returns passage even though it never says "send";
-- words: Postgres full-text search, so an exact term such as "gift card" or "label" finds
-  the passage that uses it, even when the embeddings rank it lower.
-
-When a reranker is given, it then reads the question with each of the merged top
-passages and puts them in its own order. Its score for the best passage says how well
-the policy answers the question at all. See app/policy/reranker.py.
-"""
-
 import enum
 from collections.abc import Sequence
 from dataclasses import dataclass

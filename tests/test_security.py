@@ -1,5 +1,3 @@
-"""Who may sign in, and what the database shows when a query forgets its store filter."""
-
 from datetime import UTC, datetime, timedelta
 
 import pytest

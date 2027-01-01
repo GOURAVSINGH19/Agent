@@ -1,5 +1,3 @@
-"""The single model interface. Agents import `LLM` and `get_llm`, never a provider SDK."""
-
 from collections.abc import AsyncIterator
 from contextvars import ContextVar
 from dataclasses import dataclass

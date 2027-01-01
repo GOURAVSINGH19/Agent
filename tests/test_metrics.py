@@ -1,5 +1,3 @@
-"""Outcomes and tools in traces, CSAT ratings and the manager's numbers."""
-
 import pytest
 from sqlalchemy import select
 

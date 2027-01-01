@@ -1,5 +1,3 @@
-"""Splits each store's policy into passages and saves them with their embeddings."""
-
 import asyncio
 
 from sqlalchemy import delete, select

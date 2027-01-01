@@ -1,9 +1,3 @@
-"""Relational data plus policy embeddings. All money is stored in cents.
-
-Many stores share these tables. Every row carries its store_id, and links between tables
-include it, so the database itself refuses a row that points into another store.
-"""
-
 import enum
 import uuid
 from datetime import datetime

@@ -1,5 +1,3 @@
-"""The approval path: a refund of the limit or more waits, a manager decides, then we pay or not."""
-
 import asyncio
 
 from sqlalchemy import select

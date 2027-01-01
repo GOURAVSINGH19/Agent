@@ -1,5 +1,3 @@
-"""initial tables"""
-
 import pgvector.sqlalchemy
 import sqlalchemy as sa
 from alembic import op

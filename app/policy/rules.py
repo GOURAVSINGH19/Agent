@@ -1,10 +1,3 @@
-"""The rules that decide money and returns.
-
-They live in code so that no message or prompt can change them. The model may explain
-these results to a customer, but it never makes the decision. Each store sets its own
-limits, which are passed in as a StorePolicy.
-"""
-
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 

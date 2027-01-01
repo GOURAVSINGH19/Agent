@@ -1,9 +1,3 @@
-"""Stands in for Shopify (orders, returns, exchanges) and a 3PL (shipping status).
-
-Each store has its own path, as each real shop has its own address. State lives in memory
-and resets on restart.
-"""
-
 from itertools import count
 from typing import Literal
 

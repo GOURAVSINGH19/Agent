@@ -1,5 +1,3 @@
-"""What we ask Clerk: is this session token real, and which email has this person proven?"""
-
 import asyncio
 from functools import lru_cache
 from typing import Any

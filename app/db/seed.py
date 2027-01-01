@@ -1,5 +1,3 @@
-"""Load the fake stores, customers and orders. Safe to run again: rows are matched by id."""
-
 import asyncio
 
 from sqlalchemy import text

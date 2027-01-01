@@ -1,5 +1,3 @@
-"""Checks the model clients with fakes, so no key or network is needed."""
-
 import json
 from types import SimpleNamespace
 

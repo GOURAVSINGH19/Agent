@@ -1,8 +1,3 @@
-"""Fake stores, customers and orders, used by both the mock store and the database seed.
-
-Purchase dates are "days ago", so the return-window cases stay correct whenever you seed.
-"""
-
 from datetime import UTC, datetime, timedelta
 
 STORES = [

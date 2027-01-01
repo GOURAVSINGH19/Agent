@@ -1,5 +1,3 @@
-"""a trace of each reply"""
-
 import sqlalchemy as sa
 from alembic import op
 

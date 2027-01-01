@@ -1,5 +1,3 @@
-"""The exchange flow: rules in code, one exchange per item, an RMA and never a refund."""
-
 from datetime import UTC, datetime
 
 import pytest

@@ -1,5 +1,3 @@
-"""Managers answer the chats that the agent handed to a person."""
-
 from datetime import timedelta
 
 import pytest

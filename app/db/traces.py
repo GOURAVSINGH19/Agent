@@ -1,8 +1,3 @@
-"""Print the newest reply traces of every store, newest first.
-
-Run: uv run --env-file .env python -m app.db.traces
-"""
-
 import asyncio
 
 from sqlalchemy import select

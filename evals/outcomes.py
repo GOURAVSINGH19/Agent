@@ -1,10 +1,3 @@
-"""Runs the test conversations through the whole flow and says how each one ended.
-
-Everything is real except the store (the mock store, inside this process). By default the
-reply is a fixed "OK": its wording does not change the outcome and would only cost model calls.
-With a judge, the agent writes its real reply and the judge scores it in the same run.
-"""
-
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime

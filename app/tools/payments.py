@@ -1,5 +1,3 @@
-"""Refunds: through the mock store by default, or through Stripe in test mode."""
-
 from datetime import UTC, datetime, timedelta
 
 import httpx

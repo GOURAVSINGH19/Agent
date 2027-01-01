@@ -1,9 +1,3 @@
-"""Looks up the live delivery status of one of the customer's orders. Changes nothing.
-
-The order is found by plain code, not by the model: a number in the customer's messages,
-newest first, or their only order. Only their own orders can be looked up.
-"""
-
 import re
 
 import httpx

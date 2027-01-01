@@ -1,8 +1,3 @@
-"""Checks on a customer's message before the model sees it: card numbers, floods and cost.
-
-All counts come from the database, so they hold across several API copies.
-"""
-
 import re
 import uuid
 from datetime import UTC, datetime, timedelta

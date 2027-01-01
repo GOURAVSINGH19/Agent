@@ -1,5 +1,3 @@
-"""Lets customers see how each of their own requests was handled."""
-
 import uuid
 from datetime import datetime
 

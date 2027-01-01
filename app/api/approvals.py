@@ -1,5 +1,3 @@
-"""Managers approve or reject refunds at or above their own store's limit."""
-
 import uuid
 from datetime import UTC, datetime
 from typing import Literal

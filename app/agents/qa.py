@@ -1,5 +1,3 @@
-"""Q&A agent: the only agent that writes to the customer."""
-
 from collections.abc import AsyncIterator
 from datetime import datetime
 

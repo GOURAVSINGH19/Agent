@@ -1,5 +1,3 @@
-"""Settings come from environment variables only. See the table in README.md."""
-
 from functools import lru_cache
 from typing import Literal
 

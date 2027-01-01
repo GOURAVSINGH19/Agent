@@ -1,5 +1,3 @@
-"""a monthly model token limit for each store"""
-
 import sqlalchemy as sa
 from alembic import op
 

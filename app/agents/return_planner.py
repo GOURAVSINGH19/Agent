@@ -1,8 +1,3 @@
-"""Return planner: reads the chat and collects the details of a return.
-
-It only fills in a form. The code in app/tools/returns.py decides what happens with it.
-"""
-
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict

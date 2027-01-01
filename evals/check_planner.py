@@ -1,9 +1,3 @@
-"""Sends short chats to the real return planner and prints the mistakes.
-
-This calls the real model once for each chat. It never submits a return.
-Run: uv run --env-file .env python -m evals.check_planner
-"""
-
 import asyncio
 
 from app.agents.return_planner import plan_return

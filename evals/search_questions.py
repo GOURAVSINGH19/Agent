@@ -1,8 +1,3 @@
-"""The policy questions that check_search and check_gate ask, and the passages that answer them.
-
-This file loads no database code, so check_gate can run without a settings file.
-"""
-
 # Each question and the passage that answers it. Where two passages both answer, either counts.
 QUESTIONS: list[tuple[str, str | tuple[str, ...]]] = [
     ("How long do I have to send something back?", "Returns"),

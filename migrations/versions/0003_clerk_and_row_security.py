@@ -1,5 +1,3 @@
-"""Clerk sign-in and row-level security"""
-
 import sqlalchemy as sa
 from alembic import op
 

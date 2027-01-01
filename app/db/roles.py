@@ -1,8 +1,3 @@
-"""Let the API's database role sign in, with the password from DATABASE_URL.
-
-Run after the migrations: uv run python -m app.db.roles
-"""
-
 import asyncio
 
 from sqlalchemy import text
